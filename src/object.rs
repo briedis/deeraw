@@ -188,19 +188,17 @@ impl Default for ArrowHeads {
 pub enum Head {
     /// The line just ends.
     None,
-    /// Two lines.
-    Open,
-    /// A filled triangle.
+    /// A filled triangle. (There used to be an open head of two lines too; it loads as this.)
+    #[serde(alias = "Open")]
     Solid,
 }
 
 impl Head {
-    pub const ALL: [Head; 3] = [Head::None, Head::Open, Head::Solid];
+    pub const ALL: [Head; 2] = [Head::None, Head::Solid];
 
     pub fn name(self) -> &'static str {
         match self {
             Head::None => "none",
-            Head::Open => "open",
             Head::Solid => "solid",
         }
     }
@@ -398,6 +396,11 @@ impl Object {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_heads_load_as_solid() {
+        assert!(serde_json::from_str::<Head>("\"Open\"").unwrap() == Head::Solid);
+    }
 
     #[test]
     fn anchors_sit_outside_side_centers() {

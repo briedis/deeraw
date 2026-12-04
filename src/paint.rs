@@ -205,23 +205,6 @@ fn paint_head(painter: &Painter, tip: Pos2, dir: Vec2, length: f32, stroke: Stro
     let sides = [tip + spread * back, tip + spread.inverse() * back];
     match head {
         Head::None => tip + dir * grow,
-        Head::Open => {
-            // One path, so the sides are joined in a point however thick they are. Their square
-            // ends are outlined too: the outline reaches `grow` past them.
-            let sides = sides.map(|side| side + (side - tip).normalized() * grow);
-            painter.add(PathShape::line(vec![sides[0], tip, sides[1]], stroke));
-            // egui cuts off joins sharper than a right angle: fill in the pointed (miter) tip,
-            // from the sides' outer edges to where they meet, with its inner corner hidden
-            // inside the path.
-            let half = stroke.width / 2.0;
-            let outer = sides.map(|side| {
-                let normal = (side - tip).normalized().rot90();
-                tip + if normal.dot(dir) < 0.0 { -normal } else { normal } * half
-            });
-            let point = tip + dir * half / ARROW_HEAD_SPREAD.sin();
-            painter.add(PathShape::convex_polygon(vec![outer[0], point, outer[1], tip], stroke.color, Stroke::NONE));
-            tip
-        }
         Head::Solid => {
             let rim = if grow > 0.0 { Stroke::new(2.0 * grow, stroke.color) } else { Stroke::NONE };
             painter.add(PathShape::convex_polygon(vec![sides[0], tip, sides[1]], stroke.color, rim));
