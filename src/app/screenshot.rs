@@ -155,7 +155,7 @@ mod platform {
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
     use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetAsyncKeyState, VK_ESCAPE};
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowThreadProcessId, IsIconic, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL,
@@ -251,6 +251,11 @@ mod platform {
         // takes the foreground, so the window changes while the selection is still open.
         let mut selection = None;
         let mut closed: Option<Instant> = None;
+        // Escape cancels, so then there's no image to wait for. (The low bit, "pressed since the
+        // last call", catches a press between polls; this first call clears it.)
+        let escape = || unsafe { GetAsyncKeyState(VK_ESCAPE.into()) } != 0;
+        escape();
+        let mut escaped = false;
         loop {
             std::thread::sleep(POLL);
             // Several formats may be written one by one, so this retries until an image reads.
@@ -269,11 +274,15 @@ mod platform {
                 None if started.elapsed() > OPEN_TIMEOUT => return None,
                 None => {}
                 Some(selection) if foreground.is_null() || process_of(foreground) != selection => {
-                    if closed.get_or_insert_with(Instant::now).elapsed() > CLIPBOARD_WAIT {
+                    escaped |= escape();
+                    if escaped || closed.get_or_insert_with(Instant::now).elapsed() > CLIPBOARD_WAIT {
                         return None;
                     }
                 }
-                Some(_) => closed = None,
+                Some(_) => {
+                    closed = None;
+                    escaped |= escape();
+                }
             }
         }
     }
