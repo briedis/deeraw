@@ -18,6 +18,8 @@ use crate::style::{Background, Style};
 const ARROW_HIT_DISTANCE: f32 = 6.0;
 /// Mouse wheel distance (in points) that counts as one zoom step, for smooth-scrolling devices.
 const WHEEL_POINTS_PER_STEP: f32 = 50.0;
+/// Pinch zoom factor that counts as one zoom step.
+const PINCH_PER_STEP: f32 = 1.15;
 
 impl DeerawApp {
     pub(super) fn canvas(&mut self, ui: &mut egui::Ui) {
@@ -397,8 +399,9 @@ impl DeerawApp {
         }
     }
 
-    /// Middle-drag, or left-drag while holding Space, pans; the mouse wheel (around the cursor) and Ctrl +/- (around the canvas
-    /// center) zoom in 20% steps; Ctrl+0 resets to 100%.
+    /// Middle-drag, left-drag while holding Space, or two-finger trackpad scroll pans; the mouse
+    /// wheel and pinch (around the cursor) and Ctrl +/- (around the canvas center) zoom in 20%
+    /// steps; Ctrl+0 resets to 100%.
     pub(super) fn navigate(&mut self, ui: &egui::Ui, canvas_rect: Rect, ppp: f32) {
         let (hover, delta, space, any_down, pan_down, pan_pressed) = ui.input(|i| {
             (
@@ -435,6 +438,19 @@ impl DeerawApp {
         let mut reset = false;
         for event in ui.input(|i| i.events.clone()) {
             match event {
+                // Two-finger scroll on a trackpad (and its momentum) pans; with Ctrl/Cmd it zooms.
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta,
+                    source: egui::MouseWheelSource::Trackpad | egui::MouseWheelSource::Momentum,
+                    modifiers,
+                    ..
+                } if over_canvas.is_some() && !modifiers.command => {
+                    self.pan += delta;
+                }
+                egui::Event::Zoom(factor) if over_canvas.is_some() => {
+                    self.wheel += factor.ln() / PINCH_PER_STEP.ln();
+                }
                 egui::Event::MouseWheel { unit, delta, .. } if over_canvas.is_some() => {
                     self.wheel += match unit {
                         // macOS accelerates wheel deltas, so a slow notch is only a fraction of a line:

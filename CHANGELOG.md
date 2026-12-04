@@ -2,6 +2,10 @@
 
 What changed in each release. Ctrl means Cmd on macOS.
 
+## Unreleased
+
+- macOS trackpad: two-finger scroll pans the canvas (Cmd+scroll zooms), and pinch zooms around the cursor.
+
 ## 0.10.6 (2026-11-19)
 
 - Paste and Copy buttons in the toolbar, next to Screenshot (not in the web version).

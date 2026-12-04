@@ -74,7 +74,11 @@
 5. **Pan & zoom** — middle-button drag pans, and so does left-drag while holding Space (not while
    typing; open-hand cursor while held, closed hand while panning). A blocking widget over the canvas keeps that drag from objects
    and tools. Mouse wheel zooms around the cursor (one step per notch; on macOS, which
-   reports slow notches as a fraction of a line, each wheel event is one step); Ctrl +/- zoom
+   reports slow notches as a fraction of a line, each wheel event is one step). Trackpads: a
+   two-finger scroll that egui marks as `MouseWheelSource::Trackpad`/`Momentum` (macOS only; on
+   Windows the source is unknown, so touchpad scroll still zooms) pans in both directions, and with
+   Ctrl/Cmd zooms; a pinch (`Event::Zoom`, macOS and web; Windows sends Ctrl+wheel) zooms around
+   the cursor, one step per 15% of pinch; Ctrl +/- zoom
    around the canvas center; Ctrl+0 resets. Steps of 20% (zoom = 100% + 20% × level, 20%–500%).
    Resizing the window scales the view along, around the canvas center: zoom is also multiplied by
    the canvas panel's size relative to `fit_size` (the smaller of the width/height ratios), which is
