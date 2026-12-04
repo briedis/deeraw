@@ -2,7 +2,7 @@
 
 What changed in each release. Ctrl means Cmd on macOS.
 
-## Unreleased
+## 0.10.8 (2026-12-05)
 
 - Arrow ends pointing at a spot on an image stay on that spot: when the image or whatever the arrow's other end is attached to moves, resizes or is cropped, the arrow stretches to keep pointing there.
 - Arrowheads are either none or solid: the open (two-line) arrowhead is gone, and arrows that had one get a solid head.
