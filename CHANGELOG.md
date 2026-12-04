@@ -2,7 +2,7 @@
 
 What changed in each release. Ctrl means Cmd on macOS.
 
-## Unreleased
+## 0.10.7 (2026-12-05)
 
 - macOS trackpad: two-finger scroll pans the canvas (Cmd+scroll zooms), and pinch zooms around the cursor.
 - Windows: cancelling a screenshot with Escape brings the window back right away, not after a second.
