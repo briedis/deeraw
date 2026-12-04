@@ -3,7 +3,7 @@
 use eframe::egui::{self, Color32, CursorIcon, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::{DeerawApp, Drawing, SELECTION_COLOR};
-use crate::geometry::snap_angle;
+use crate::geometry::{snap_angle, uncropped_rect};
 use crate::object::{Binding, Kind, Side, anchor};
 
 /// An object's snap circles show while the pointer is this close to its border, in points.
@@ -131,7 +131,7 @@ impl DeerawApp {
             let anchors = bindings.map(|binding| {
                 let binding = binding?;
                 let target = self.objects.iter().find(|o| o.id == binding.id)?;
-                Some(anchor(target.rect, binding.side))
+                Some(target.binding_point(binding.side))
             });
             let obj = &mut self.objects[i];
             if let Kind::Arrow { start, end, .. } = &mut obj.kind {
@@ -143,6 +143,32 @@ impl DeerawApp {
                 *start = anchors[0].unwrap_or(*start + delta);
                 *end = anchors[1].unwrap_or(*end + delta);
                 obj.rect = Rect::from_two_pos(*start, *end);
+            }
+        }
+    }
+
+    /// A pin for an arrow end at `p` (canvas pixels): the spot under it on the topmost image there.
+    pub(super) fn pin_at(&self, p: Pos2) -> Option<Binding> {
+        self.objects.iter().rev().find_map(|o| match o.kind {
+            Kind::Image { uv, .. } if o.rect.contains(p) => {
+                let full = uncropped_rect(o.rect, uv);
+                Some(Binding { id: o.id, side: Side::Point(((p - full.min) / full.size()).to_pos2()) })
+            }
+            _ => None,
+        })
+    }
+
+    /// Pins the free ends of the selected arrows (after they were moved or copied) to the images
+    /// they're on.
+    pub(super) fn pin_selected(&mut self) {
+        for i in 0..self.objects.len() {
+            let Kind::Arrow { start, end, bindings, .. } = self.objects[i].kind else { continue };
+            if !self.selected.contains(&self.objects[i].id) {
+                continue;
+            }
+            let pins = [start, end].map(|p| self.pin_at(p));
+            if let Kind::Arrow { bindings: b, .. } = &mut self.objects[i].kind {
+                *b = [0, 1].map(|j| bindings[j].or(pins[j]));
             }
         }
     }
@@ -262,5 +288,51 @@ mod tests {
         let snapped = app.snap(top + Vec2::new(3.0, -2.0), |p| p);
         assert_eq!(snapped.map(|(b, p)| (b.side, p)), Some((Side::Top, top)));
         assert!(app.snap(top + Vec2::new(0.0, -SNAP_DISTANCE - 1.0), |p| p).is_none());
+    }
+
+    #[test]
+    fn pinned_end_stays_on_its_spot() {
+        use std::sync::Arc;
+
+        use eframe::egui::ColorImage;
+
+        let ctx = egui::Context::default();
+        let mut app = DeerawApp::default();
+        // Image A at 0..100 × 0..50, image B at 200..300 × 0..50.
+        app.add_image(&ctx, Arc::new(ColorImage::filled([100, 50], Color32::RED)), Pos2::new(50.0, 25.0));
+        app.add_image(&ctx, Arc::new(ColorImage::filled([100, 50], Color32::BLUE)), Pos2::new(250.0, 25.0));
+        let [a, b] = [app.objects[0].id, app.objects[1].id];
+        assert_eq!(app.pin_at(Pos2::new(150.0, 25.0)), None);
+        let pin = app.pin_at(Pos2::new(25.0, 10.0)).unwrap();
+        assert_eq!(pin, Binding { id: a, side: Side::Point(Pos2::new(0.25, 0.2)) });
+
+        // From B's left side to the spot on A.
+        let side = Binding { id: b, side: Side::Left };
+        let start = anchor(app.objects[1].rect, Side::Left);
+        let end = Pos2::new(25.0, 10.0);
+        let kind = Kind::Arrow { start, end, color: Color32::BLACK, width: 2.0, heads: Some(ArrowHeads::default()), bindings: [Some(side), Some(pin)], outline: Default::default() };
+        app.objects.push(Object { id: 10, rect: Rect::from_two_pos(start, end), aspect: 1.0, kind });
+        let ends = |app: &DeerawApp| match app.objects[2].kind {
+            Kind::Arrow { start, end, .. } => (start, end),
+            _ => panic!(),
+        };
+
+        // Moving B: the end stays on the spot.
+        app.objects[1].translate(Vec2::new(0.0, 100.0));
+        app.follow_bindings();
+        assert_eq!(ends(&app), (anchor(app.objects[1].rect, Side::Left), end));
+
+        // Moving and doubling A: the end follows the spot.
+        app.objects[0].rect = Rect::from_min_size(Pos2::new(-100.0, 0.0), Vec2::new(200.0, 100.0));
+        app.follow_bindings();
+        assert_eq!(ends(&app).1, Pos2::new(-50.0, 20.0));
+
+        // Cropping A's left half away: the spot stays put.
+        if let Kind::Image { uv, .. } = &mut app.objects[0].kind {
+            uv.min.x = 0.5;
+        }
+        app.objects[0].rect.min.x = 0.0;
+        app.follow_bindings();
+        assert_eq!(ends(&app).1, Pos2::new(-50.0, 20.0));
     }
 }

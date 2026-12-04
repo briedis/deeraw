@@ -444,6 +444,7 @@ impl DeerawApp {
             self.objects.push(copy);
         }
         self.update_blur_areas();
+        self.pin_selected();
     }
 
     /// The unselected objects on a selected image, which moving it takes along: above it, at least

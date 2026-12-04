@@ -63,7 +63,8 @@ impl DeerawApp {
                     let snap = self.snap(to_screen_pos(raw), &to_screen_pos);
                     let other = [start, end][1 - i];
                     *point = snap.map_or(snap_angle(other, raw), |(_, anchor)| anchor);
-                    bindings[i] = snap.map(|(b, _)| b);
+                    // Not on a side: pinned to the spot on the image it's on, if any.
+                    bindings[i] = snap.map(|(b, _)| b).or_else(|| self.pin_at(*point));
                     dragging = Some(to_screen_pos(raw));
                 }
                 if response.drag_stopped() {
@@ -72,8 +73,10 @@ impl DeerawApp {
                 if response.hovered() || response.dragged() {
                     ui.ctx().set_cursor_icon(CursorIcon::Grab);
                 }
+                // Attached or pinned ends are filled.
                 let painter = ui.painter();
-                painter.circle_filled(center, POINT_HANDLE_RADIUS, Color32::WHITE);
+                let fill = if bindings[i].is_some() { SELECTION_COLOR } else { Color32::WHITE };
+                painter.circle_filled(center, POINT_HANDLE_RADIUS, fill);
                 painter.circle_stroke(center, POINT_HANDLE_RADIUS, Stroke::new(1.5, SELECTION_COLOR));
             }
             if let Some(pointer) = dragging {

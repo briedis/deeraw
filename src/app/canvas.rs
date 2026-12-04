@@ -163,7 +163,10 @@ impl DeerawApp {
         let arrow_tool = self.tool == Tool::Arrow;
         let ctrl = ui.input(|i| i.modifiers.command);
         if !ui.input(|i| i.pointer.primary_down()) {
-            self.move_drag = None;
+            // Moved arrows' free ends pin to the images they were dropped on.
+            if self.move_drag.take().is_some() {
+                self.pin_selected();
+            }
             self.riders.clear();
             self.guides.clear();
         }
@@ -689,6 +692,8 @@ impl DeerawApp {
                 self.add(rect, Kind::Stroke { points, pressures, color, width, hand_drawn });
             }
             Some(Drawing::Arrow(start, end, bindings)) if start.distance(end) >= MIN_SIZE => {
+                // A free end on an image is pinned to that spot.
+                let bindings = [0, 1].map(|i| bindings[i].or_else(|| self.pin_at([start, end][i])));
                 let Style { color, line_width: width, arrow_heads, line, outline, .. } = self.style;
                 let heads = (self.tool != Tool::Arrow || !line).then_some(arrow_heads);
                 self.add(Rect::from_two_pos(start, end), Kind::Arrow { start, end, color, width, heads, bindings, outline });

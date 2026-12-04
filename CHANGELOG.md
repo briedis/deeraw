@@ -2,6 +2,10 @@
 
 What changed in each release. Ctrl means Cmd on macOS.
 
+## Unreleased
+
+- Arrow ends pointing at a spot on an image stay on that spot: when the image or whatever the arrow's other end is attached to moves, resizes or is cropped, the arrow stretches to keep pointing there.
+
 ## 0.10.7 (2026-12-05)
 
 - macOS trackpad: two-finger scroll pans the canvas (Cmd+scroll zooms), and pinch zooms around the cursor.

@@ -44,6 +44,12 @@
      detaches it; moving an arrow without its object detaches it (`detach_selected`); Ctrl+D copies
      re-attach to copied objects or detach. Deleting the object leaves the arrow (its binding dangles
      harmlessly; ids are never reused, and undo re-attaches it).
+     **Pinning:** an end that isn't on a side circle but on an image is pinned to that spot of the topmost image
+     there (`Side::Point`, 0..1 of the whole uncropped image like a blur's `area`; `pin_at`, `Object::binding_point`):
+     when the arrow is drawn, when its end handle is dropped, and when it's moved or copied (`pin_selected`, then
+     only ends not already attached). It follows the spot through the image's moves, resizes and crops, and an
+     arrow attached to another object at its other end stretches instead of moving along whole, so it keeps
+     pointing there. Images only. A selected arrow's handles are filled on attached and pinned ends.
      **Connecting with Select:** the same circles show around text and images near the pointer; dragging
      from one (crosshair cursor) draws an arrow attached there without picking the Arrow tool, with the
      current arrow style, and selects it (`connect_ui` in `snap.rs`, registered after the objects so the

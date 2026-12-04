@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use eframe::egui::{Align2, Color32, ColorImage, Pos2, Rect, TextureHandle, Vec2};
 
+use crate::geometry::uncropped_rect;
 use crate::style::{OUTLINE_WIDTHS, SizeKind, outline_color};
 
 /// An object on the canvas. `rect` is in canvas pixels (physical pixels
@@ -30,7 +31,7 @@ pub enum Kind {
     Stroke { points: Vec<Pos2>, pressures: Vec<f32>, color: Color32, width: f32, hand_drawn: bool },
     /// Endpoints in canvas pixels; `rect` is derived from them. Edited point by point.
     /// Without `heads` it's a plain line (Line tool). `bindings` (start, end) attach an endpoint
-    /// to a side of a text or image object, which it then follows. `outline` paints a contrasting
+    /// to a side of a text, image or shape object, or pin it to a spot on an image, which it then follows. `outline` paints a contrasting
     /// outline around it.
     Arrow { start: Pos2, end: Pos2, color: Color32, width: f32, heads: Option<ArrowHeads>, bindings: [Option<Binding>; 2], outline: Outline },
     /// A rectangle, ellipse or diamond filling `rect`, outlined `width` wide unless `border` is
@@ -205,13 +206,16 @@ impl Head {
     }
 }
 
-/// A side of an object's rect.
+/// A side of an object's rect, or a pinned spot on an image.
 #[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Side {
     Left,
     Right,
     Top,
     Bottom,
+    /// A spot on an image, 0..1 of its whole, uncropped texture (like a blur's `area`), so an
+    /// arrow end pointing at it stays on it through moves, resizes and crops.
+    Point(Pos2),
 }
 
 impl Side {
@@ -223,11 +227,12 @@ impl Side {
             Side::Right => Vec2::X,
             Side::Top => -Vec2::Y,
             Side::Bottom => Vec2::Y,
+            Side::Point(_) => Vec2::ZERO,
         }
     }
 }
 
-/// An arrow endpoint attached to the side `side` of object `id`.
+/// An arrow endpoint attached to the side `side` of object `id`, or pinned to a spot on image `id`.
 #[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Binding {
     pub id: u64,
@@ -238,13 +243,26 @@ pub struct Binding {
 /// Far enough that its circle clears the edge resize handles at 100% zoom.
 const ANCHOR_GAP: f32 = 16.0;
 
-/// Where an arrow attached to `side` of `rect` ends: just outside the side's center.
+/// Where an arrow attached to `side` of `rect` ends: just outside the side's center (or at the
+/// spot, for `Side::Point`, taken as 0..1 of `rect`).
 pub fn anchor(rect: Rect, side: Side) -> Pos2 {
+    if let Side::Point(p) = side {
+        return rect.lerp_inside(p.to_vec2());
+    }
     let outward = side.outward();
     rect.center() + outward * (rect.size() / 2.0 + Vec2::splat(ANCHOR_GAP))
 }
 
 impl Object {
+    /// Where an arrow end bound to `side` of this object goes (canvas pixels). A pinned spot
+    /// on an image is relative to the whole, uncropped image.
+    pub fn binding_point(&self, side: Side) -> Pos2 {
+        match (side, &self.kind) {
+            (Side::Point(_), Kind::Image { uv, .. }) => anchor(uncropped_rect(self.rect, *uv), side),
+            _ => anchor(self.rect, side),
+        }
+    }
+
     /// Text, images and shapes; arrows attach to them.
     pub fn bindable(&self) -> bool {
         matches!(self.kind, Kind::Image { .. } | Kind::Text { .. } | Kind::Shape { .. })
