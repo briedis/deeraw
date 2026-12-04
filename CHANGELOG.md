@@ -5,6 +5,7 @@ What changed in each release. Ctrl means Cmd on macOS.
 ## Unreleased
 
 - Arrow ends pointing at a spot on an image stay on that spot: when the image or whatever the arrow's other end is attached to moves, resizes or is cropped, the arrow stretches to keep pointing there.
+- Arrow outlines also go around the ends of an open arrowhead's two strokes.
 
 ## 0.10.7 (2026-12-05)
 

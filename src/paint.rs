@@ -206,7 +206,9 @@ fn paint_head(painter: &Painter, tip: Pos2, dir: Vec2, length: f32, stroke: Stro
     match head {
         Head::None => tip + dir * grow,
         Head::Open => {
-            // One path, so the sides are joined in a point however thick they are.
+            // One path, so the sides are joined in a point however thick they are. Their square
+            // ends are outlined too: the outline reaches `grow` past them.
+            let sides = sides.map(|side| side + (side - tip).normalized() * grow);
             painter.add(PathShape::line(vec![sides[0], tip, sides[1]], stroke));
             tip
         }
