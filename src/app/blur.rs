@@ -1,11 +1,11 @@
 //! The Blur tool: pixelated rectangles attached to images.
 
-use eframe::egui::{self, PointerButton, Pos2, Rect};
+use eframe::egui::{self, PointerButton, Pos2, Rect, Vec2};
 
 use super::{DeerawApp, Drawing, Notice, Tool};
 use crate::geometry::{MIN_SIZE, crop_uv, uncropped_rect};
 use crate::mosaic::{load_mosaics, source_block};
-use crate::object::{Kind, Object};
+use crate::object::{Brush, Kind, Object};
 
 impl DeerawApp {
     /// Drag a box over (part of) an image to blur that part of it. It can start outside: it
@@ -19,6 +19,10 @@ impl DeerawApp {
             self.tool = Tool::Select;
         }
         let pointer = background.interact_pointer_pos().map(&to_canvas);
+        if self.style.blur_brush {
+            self.brush_tool(background, pointer, to_canvas);
+            return;
+        }
         if let (true, Some(p)) = (background.drag_started_by(PointerButton::Primary), pointer) {
             let origin = background.ctx.input(|i| i.pointer.press_origin()).map_or(p, &to_canvas);
             self.drawing = Some(Drawing::Blur(None, origin, p));
@@ -41,6 +45,57 @@ impl DeerawApp {
         }
     }
 
+    /// Brush mode: paint over (part of) an image to blur under the stroke. As with the box, the
+    /// stroke may start outside: it blurs the first image it touches.
+    fn brush_tool(&mut self, background: &egui::Response, pointer: Option<Pos2>, to_canvas: impl Fn(Pos2) -> Pos2) {
+        let radius = self.style.brush_width / 2.0;
+        if let (true, Some(p)) = (background.drag_started_by(PointerButton::Primary), pointer) {
+            let origin = background.ctx.input(|i| i.pointer.press_origin()).map_or(p, &to_canvas);
+            self.drawing = Some(Drawing::BlurBrush(None, vec![origin]));
+            self.blur_from_select = false;
+        }
+        if let (true, Some(p), Some(Drawing::BlurBrush(image, points))) =
+            (background.dragged_by(PointerButton::Primary), pointer, &mut self.drawing)
+        {
+            // Close points add nothing but triangles.
+            if points.last().is_none_or(|last| last.distance(p) >= radius / 4.0) {
+                points.push(p);
+            }
+            if image.is_none() {
+                *image = image_touching(&self.objects, Rect::from_center_size(p, Vec2::splat(2.0 * radius)));
+            }
+        }
+        if background.drag_stopped() {
+            if let Some(Drawing::BlurBrush(None, ..)) = self.drawing {
+                let (pos, now) = background.ctx.input(|i| (i.pointer.hover_pos(), i.time));
+                self.notice = Some(Notice { text: "Blur works on images: paint over one".into(), pos, shown_at: now });
+            }
+            self.finish_drawing();
+        }
+    }
+
+    /// Adds a brush blur along `points` (canvas pixels), `width` wide, right above `image`,
+    /// and selects it. Its rect is the stroke's bounds, cut to the image's kept area.
+    pub(super) fn add_brush_blur(&mut self, image: u64, points: &[Pos2], width: f32) {
+        let Some(index) = self.objects.iter().position(|o| o.id == image) else { return };
+        let Kind::Image { uv, .. } = self.objects[index].kind else { return };
+        let Some(&first) = points.first() else { return };
+        let bounds = points.iter().fold(Rect::from_min_max(first, first), |r, &p| r.union(Rect::from_min_max(p, p)));
+        let rect = bounds.expand(width / 2.0).intersect(self.objects[index].rect);
+        if rect.width().min(rect.height()) < MIN_SIZE {
+            return;
+        }
+        let full = uncropped_rect(self.objects[index].rect, uv);
+        let area = crop_uv(full, rect);
+        let points = points.iter().map(|&p| ((p - rect.min) / rect.size()).to_pos2()).collect();
+        let brush = Some(Brush { points, width: width / full.width() });
+        let id = self.next_id;
+        self.next_id += 1;
+        let kind = Kind::Blur { image, area, strength: self.style.blur, brush };
+        self.objects.insert(index + 1, Object { id, rect, aspect: rect.aspect_ratio(), kind });
+        self.selected = vec![id];
+    }
+
     /// Adds a blur of `rect` (canvas pixels, cut to the image's kept area) right above `image`,
     /// so annotations on the image stay on top, and selects it.
     pub(super) fn add_blur(&mut self, image: u64, rect: Rect) {
@@ -53,7 +108,7 @@ impl DeerawApp {
         let area = crop_uv(uncropped_rect(self.objects[index].rect, uv), rect);
         let id = self.next_id;
         self.next_id += 1;
-        self.objects.insert(index + 1, Object { id, rect, aspect: rect.aspect_ratio(), kind: Kind::Blur { image, area, strength: self.style.blur } });
+        self.objects.insert(index + 1, Object { id, rect, aspect: rect.aspect_ratio(), kind: Kind::Blur { image, area, strength: self.style.blur, brush: None } });
         self.selected = vec![id];
     }
 
@@ -169,5 +224,29 @@ mod tests {
         app.selected = vec![image];
         app.delete_selected();
         assert!(app.objects.is_empty());
+    }
+
+    #[test]
+    fn brush_blurs_follow_their_image() {
+        let ctx = egui::Context::default();
+        let mut app = DeerawApp::default();
+        app.add_image(&ctx, Arc::new(ColorImage::filled([100, 50], egui::Color32::RED)), Pos2::new(50.0, 25.0));
+        let image = app.objects[0].id;
+        // From (10, 25) to (90, 25), 20 wide: cut to the image's top and bottom.
+        app.add_brush_blur(image, &[Pos2::new(10.0, 25.0), Pos2::new(90.0, 25.0)], 20.0);
+        assert_eq!(app.objects[1].rect, rect(0.0, 15.0, 100.0, 35.0));
+        let Kind::Blur { brush: Some(brush), .. } = &app.objects[1].kind else { panic!() };
+        assert_eq!(brush.points, [Pos2::new(0.1, 0.5), Pos2::new(0.9, 0.5)]);
+        assert_eq!(brush.width, 0.2);
+
+        // The image doubles in size: so does the stroke's box.
+        app.objects[0].rect = rect(0.0, 0.0, 200.0, 100.0);
+        app.follow_blurs();
+        let r = app.objects[1].rect;
+        assert!(r.min.distance(Pos2::new(0.0, 30.0)) < 1e-3 && r.max.distance(Pos2::new(200.0, 70.0)) < 1e-3, "{r:?}");
+
+        // A stroke that only grazes the image is too thin to keep.
+        app.add_brush_blur(image, &[Pos2::new(-15.0, 50.0)], 20.0);
+        assert_eq!(app.objects.len(), 2);
     }
 }

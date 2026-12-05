@@ -178,7 +178,7 @@ mod tests {
 
     fn blur(id: u64, image: u64, x: f32) -> Object {
         let rect = Rect::from_min_size(Pos2::new(x, 0.0), Vec2::splat(10.0));
-        Object { id, rect, aspect: 1.0, kind: Kind::Blur { image, area: rect, strength: BlurStrength::default() } }
+        Object { id, rect, aspect: 1.0, kind: Kind::Blur { image, area: rect, strength: BlurStrength::default(), brush: None } }
     }
 
     fn ids(objects: &[Object]) -> Vec<u64> {

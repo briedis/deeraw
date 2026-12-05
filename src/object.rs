@@ -47,8 +47,15 @@ pub enum Kind {
     Text { text: String, font_px: f32, color: Color32, align: Align2, fill: Option<Color32>, frame: Option<Vec2>, outline: Outline },
     /// Pixelates the part `area` (0..1 of the whole, uncropped texture) of image `image`; `rect`
     /// is derived from it, so it moves, resizes and crops with the image. Only the part inside
-    /// the image's kept area shows. Kept right above its image.
-    Blur { image: u64, area: Rect, strength: BlurStrength },
+    /// the image's kept area shows. Kept right above its image. With a `brush`, only the painted
+    /// stroke is pixelated, not the whole `area`.
+    Blur {
+        image: u64,
+        area: Rect,
+        strength: BlurStrength,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        brush: Option<Brush>,
+    },
 }
 
 /// Just the variant, for test failures.
@@ -122,6 +129,15 @@ impl BlurStrength {
     pub fn index(self) -> usize {
         self as usize
     }
+}
+
+/// A blur painted with the brush: a thick stroke through `points` (0..1 of the blur's `rect`,
+/// possibly a bit outside where the stroke was cut to the image's edges), `width` wide in 0..1 of
+/// the image's whole, uncropped width, so it scales with the image.
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Brush {
+    pub points: Vec<Pos2>,
+    pub width: f32,
 }
 
 /// An image's pixels. Compared by identity, which is cheap (undo compares every frame) and
@@ -264,6 +280,14 @@ impl Object {
     /// Text, images and shapes; arrows attach to them.
     pub fn bindable(&self) -> bool {
         matches!(self.kind, Kind::Image { .. } | Kind::Text { .. } | Kind::Shape { .. })
+    }
+
+    /// Where an image's whole, uncropped texture is (canvas pixels); `None` for other objects.
+    pub fn full_rect(&self) -> Option<Rect> {
+        match self.kind {
+            Kind::Image { uv, .. } => Some(uncropped_rect(self.rect, uv)),
+            _ => None,
+        }
     }
 
     /// The image a blur is on.

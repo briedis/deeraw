@@ -10,7 +10,7 @@ use crate::export::{Export, ExportTarget};
 use crate::markdown::{self, toggle_marker};
 use crate::geometry::{MIN_SIZE, align_candidates, align_guides, align_offset, distance_to_outline, distance_to_segment, normalize, pan_for_zoom, snap_angle};
 use crate::object::{ArrowHeads, Kind};
-use crate::paint::{layout_text, paint_arrow, paint_row_fills, paint_text_outline, text_padding, paint_checkerboard, paint_mosaic, paint_object, paint_shape, text_layout_job};
+use crate::paint::{layout_text, paint_arrow, paint_row_fills, paint_text_outline, text_padding, paint_checkerboard, paint_mosaic, paint_mosaic_brush, paint_object, paint_shape, text_layout_job};
 use crate::stroke::{add_stroke_points, paint_hand_drawn, paint_plain, speed_pressures};
 use crate::style::{Background, Style};
 
@@ -175,6 +175,8 @@ impl DeerawApp {
         let mut clicked = None;
         // The object right-clicked, to open the context menu on.
         let mut menu_on = None;
+        // Images' whole widths, which painted blurs' brush widths are relative to.
+        let image_widths: Vec<(u64, f32)> = self.objects.iter().filter_map(|o| Some((o.id, o.full_rect()?.width()))).collect();
         for obj in &mut self.objects {
             let editing = self.editing == Some(obj.id);
             if let Kind::Text { text, font_px, color, align, frame, .. } = &obj.kind {
@@ -206,6 +208,17 @@ impl DeerawApp {
                     let near = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| {
                         distance_to_segment(p, to_screen_pos(start), to_screen_pos(end))
                             <= ARROW_HIT_DISTANCE + width * scale / 2.0
+                    });
+                    near || ui.ctx().is_being_dragged(id)
+                }
+                // A painted blur only where it's painted, so painting next to it doesn't grab it.
+                Kind::Blur { image, brush: Some(ref brush), .. } if !self.selected.contains(&obj.id) => {
+                    let width = image_widths.iter().find(|(id, _)| *id == image).map_or(0.0, |(_, w)| *w);
+                    let radius = brush.width * width * scale / 2.0;
+                    let points: Vec<Pos2> = brush.points.iter().map(|p| rect.lerp_inside(p.to_vec2())).collect();
+                    let near = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| {
+                        points.iter().any(|q| q.distance(p) <= radius)
+                            || points.windows(2).any(|s| distance_to_segment(p, s[0], s[1]) <= radius)
                     });
                     near || ui.ctx().is_being_dragged(id)
                 }
@@ -341,6 +354,17 @@ impl DeerawApp {
                 }
                 painter.rect_stroke(to_screen(area), 0.0, Stroke::new(1.0, SELECTION_COLOR), StrokeKind::Inside);
             }
+            Some(Drawing::BlurBrush(image, points)) => {
+                let width = self.style.brush_width;
+                match self.objects.iter().find(|o| Some(o.id) == *image) {
+                    Some(image) => paint_mosaic_brush(&painter, image, points, width, self.style.blur, to_screen_pos),
+                    // Until it reaches an image, just a faint stroke.
+                    None => {
+                        let points = points.iter().map(|&p| to_screen_pos(p)).collect();
+                        painter.add(egui::epaint::PathShape::line(points, Stroke::new(width * scale, SELECTION_COLOR.gamma_multiply(0.3))));
+                    }
+                }
+            }
             // The Arrow and Line tools show every snap circle, so it's clear where an arrow can
             // attach; the one a press would start on is filled.
             None if arrow_tool => {
@@ -349,6 +373,16 @@ impl DeerawApp {
                 self.paint_snap_circles(&painter, pointer, true, &[hovered], to_screen_pos);
             }
             None => {}
+        }
+        // The blur brush's size around the pointer.
+        if blurring
+            && self.style.blur_brush
+            && self.cropping.is_none()
+            && let Some(p) = ui.input(|i| i.pointer.hover_pos()).filter(|p| background.rect.contains(*p))
+        {
+            let radius = self.style.brush_width * scale / 2.0;
+            painter.circle_stroke(p, radius, Stroke::new(2.5, egui::Color32::from_black_alpha(90)));
+            painter.circle_stroke(p, radius, Stroke::new(1.0, egui::Color32::WHITE));
         }
 
         if self.cropping.is_some() {
@@ -706,6 +740,7 @@ impl DeerawApp {
                 }
             }
             Some(Drawing::Blur(Some(image), a, b)) => self.add_blur(image, Rect::from_two_pos(a, b)),
+            Some(Drawing::BlurBrush(Some(image), points)) => self.add_brush_blur(image, &points, self.style.brush_width),
             Some(Drawing::TextBox(a, b)) => {
                 let rect = Rect::from_two_pos(a, b);
                 // Too narrow to be deliberate: treat it as a click.

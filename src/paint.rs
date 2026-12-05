@@ -6,7 +6,7 @@ use eframe::egui::{self, Align2, Color32, Painter, Pos2, Rect, Stroke, StrokeKin
 
 use crate::markdown;
 use crate::geometry::{crop_uv, diamond, uncropped_rect};
-use crate::object::{ArrowHeads, BlurStrength, Head, Kind, Object, Shape};
+use crate::object::{ArrowHeads, BlurStrength, Brush, Head, Kind, Object, Shape};
 use crate::stroke::{paint_hand_drawn, paint_plain};
 
 /// Length of an arrow's head, in canvas pixels: base plus this much per pixel of line width.
@@ -35,9 +35,16 @@ pub fn paint_object(painter: &Painter, obj: &Object, objects: &[Object], rect: R
         Kind::Image { texture, uv, .. } => {
             painter.image(texture.id(), snap_to_pixels(painter, rect), *uv, Color32::WHITE);
         }
-        Kind::Blur { image, strength, .. } => {
+        Kind::Blur { image, strength, brush, .. } => {
             if let Some(image) = objects.iter().find(|o| o.id == *image) {
-                paint_mosaic(painter, image, obj.rect, *strength, to_screen_pos);
+                match brush {
+                    Some(Brush { points, width }) => {
+                        let points: Vec<Pos2> = points.iter().map(|p| obj.rect.lerp_inside(p.to_vec2())).collect();
+                        let width = width * image.full_rect().map_or(0.0, |r| r.width());
+                        paint_mosaic_brush(painter, image, &points, width, *strength, to_screen_pos);
+                    }
+                    None => paint_mosaic(painter, image, obj.rect, *strength, to_screen_pos),
+                }
             }
         }
         Kind::Stroke { points, pressures, color, width, hand_drawn } => {
@@ -111,6 +118,54 @@ pub fn paint_mosaic(painter: &Painter, image: &Object, area: Rect, strength: Blu
     let snap = snap_to_pixels(painter, Rect::from_min_size(image_min, Vec2::ZERO)).min - image_min;
     let screen = Rect::from_min_max(to_screen_pos(visible.min), to_screen_pos(visible.max)).translate(snap);
     painter.image(mosaic.id(), screen, mosaic_uv, Color32::WHITE);
+}
+
+/// Paints `image` pixelated at `strength` under a stroke through `points` (canvas pixels),
+/// `width` wide with round ends and joins; only where it overlaps the image's kept area.
+pub fn paint_mosaic_brush(painter: &Painter, image: &Object, points: &[Pos2], width: f32, strength: BlurStrength, to_screen_pos: impl Fn(Pos2) -> Pos2) {
+    let Kind::Image { texture, uv, mosaics, .. } = &image.kind else { return };
+    let mosaic = &mosaics.textures[strength.index()];
+    let ([w, h], [mw, mh]) = (texture.size(), mosaic.size());
+    let block = mosaics.block * strength.blocks();
+    let covered = Vec2::new(w as f32 / (mw * block) as f32, h as f32 / (mh * block) as f32);
+    let full = uncropped_rect(image.rect, *uv);
+    let image_min = to_screen_pos(image.rect.min);
+    let snap = snap_to_pixels(painter, Rect::from_min_size(image_min, Vec2::ZERO)).min - image_min;
+    // Each canvas point's place on screen and in the mosaic.
+    let vertex = |p: Pos2| egui::epaint::Vertex {
+        pos: to_screen_pos(p) + snap,
+        uv: (((p - full.min) / full.size()) * covered).to_pos2(),
+        color: Color32::WHITE,
+    };
+    // A disc at each point and a quad along each segment; they overlap, but all show the same
+    // mosaic pixels, so that doesn't show.
+    let radius = width / 2.0;
+    let screen_radius = to_screen_pos(Pos2::new(radius, 0.0)).x - to_screen_pos(Pos2::ZERO).x;
+    let segments = (screen_radius.sqrt() * 4.0).clamp(8.0, 64.0) as u32;
+    let mut mesh = egui::Mesh::with_texture(mosaic.id());
+    for &p in points {
+        let center = mesh.vertices.len() as u32;
+        mesh.vertices.push(vertex(p));
+        for k in 0..segments {
+            let angle = k as f32 / segments as f32 * std::f32::consts::TAU;
+            mesh.vertices.push(vertex(p + Vec2::angled(angle) * radius));
+            mesh.add_triangle(center, center + 1 + k, center + 1 + (k + 1) % segments);
+        }
+    }
+    for pair in points.windows(2) {
+        let normal = (pair[1] - pair[0]).normalized().rot90() * radius;
+        if normal.any_nan() || normal == Vec2::ZERO {
+            continue;
+        }
+        let i = mesh.vertices.len() as u32;
+        for p in [pair[0] + normal, pair[0] - normal, pair[1] - normal, pair[1] + normal] {
+            mesh.vertices.push(vertex(p));
+        }
+        mesh.add_triangle(i, i + 1, i + 2);
+        mesh.add_triangle(i, i + 2, i + 3);
+    }
+    let kept = Rect::from_min_max(to_screen_pos(image.rect.min), to_screen_pos(image.rect.max)).translate(snap);
+    painter.with_clip_rect(painter.clip_rect().intersect(kept)).add(mesh);
 }
 
 /// Lays out a text object's text. `font_px` and `frame` (the box size) are in the same unit

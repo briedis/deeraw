@@ -138,7 +138,7 @@ mod tests {
         let outline = Outline { on: true, color: Some(Color32::RED), width: 4.0 };
         vec![
             object(3, image_kind(pixels.clone(), uv, 3)),
-            object(4, Kind::Blur { image: 3, area: Rect::from_min_size(Pos2::ZERO, Vec2::splat(0.5)), strength: BlurStrength::Strong }),
+            object(4, Kind::Blur { image: 3, area: Rect::from_min_size(Pos2::ZERO, Vec2::splat(0.5)), strength: BlurStrength::Strong, brush: None }),
             object(7, Kind::Stroke { points: vec![Pos2::ZERO, Pos2::new(0.5, 1.0)], pressures: vec![0.2, 0.9], color: Color32::BLUE, width: 3.0, hand_drawn: true }),
             object(
                 8,
@@ -192,7 +192,7 @@ mod tests {
                     assert_eq!(a, b);
                     assert!(p == q, "the same pixels");
                 }
-                (Kind::Blur { area: a, strength: s, .. }, Kind::Blur { image, area: b, strength: t }) => {
+                (Kind::Blur { area: a, strength: s, .. }, Kind::Blur { image, area: b, strength: t, .. }) => {
                     assert_eq!((a, s, *image), (b, t, 100));
                 }
                 (Kind::Arrow { bindings, .. }, Kind::Arrow { bindings: new_bindings, .. }) => {

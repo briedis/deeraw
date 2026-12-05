@@ -132,6 +132,8 @@ enum Drawing {
     Shape(Pos2, Pos2),
     /// The image (the first one the box touched, once it has), and two opposite corners.
     Blur(Option<u64>, Pos2, Pos2),
+    /// The image (the first one the brush touched, once it has), and the brush's path.
+    BlurBrush(Option<u64>, Vec<Pos2>),
 }
 
 #[derive(Default)]

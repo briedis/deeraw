@@ -107,6 +107,13 @@ pub fn size_button(ui: &mut egui::Ui, selected: bool, kind: SizeKind, size: f32)
             ui.painter().line_segment([r.left_center(), r.right_center()], stroke);
             response
         }
+        SizeKind::Brush => {
+            let button = egui::Button::selectable(selected, "").min_size(Vec2::new(30.0, 22.0));
+            let response = ui.add(button);
+            let color = if selected { ui.visuals().selection.stroke.color } else { ui.visuals().text_color() };
+            ui.painter().circle_filled(response.rect.center(), (size / 8.0).clamp(2.5, 8.0), color);
+            response
+        }
         SizeKind::Font => {
             // Resized text can have any size; show it in pixels then.
             let label = match FONT_SIZES.iter().position(|&s| s == size) {
@@ -277,6 +284,8 @@ pub enum Icon {
     Diamond,
     /// A droplet.
     Blur,
+    /// A thick wavy stroke.
+    Brush,
     Crop,
     StrokeWidth,
     /// Corner brackets around a crosshair.
@@ -337,6 +346,7 @@ impl Icon {
                 ),
                 (&[[11.5, 20.0], [12.3, 22.8], [14.5, 24.5]], false, 1.8),
             ],
+            Icon::Brush => &[(&[[5.0, 25.0], [9.0, 15.0], [13.0, 11.0], [17.0, 13.0], [16.0, 19.0], [19.0, 23.0], [23.0, 20.0], [27.0, 7.0]], false, 5.0)],
             Icon::Crop => &[
                 (&[[8.0, 3.0], [8.0, 24.0], [29.0, 24.0]], false, W),
                 (&[[24.0, 29.0], [24.0, 8.0], [3.0, 8.0]], false, W),

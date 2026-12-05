@@ -25,6 +25,8 @@ pub const PALETTE: [(Color32, &str); 6] = [
 ];
 /// Line widths (pencil strokes, arrows and shape outlines) offered by the style panel, in canvas pixels.
 pub const LINE_WIDTHS: [f32; 4] = [2.0, 3.0, 6.0, 10.0];
+/// Blur brush widths offered by the style panel, in canvas pixels.
+pub const BRUSH_WIDTHS: [f32; 3] = [16.0, 32.0, 64.0];
 /// Font sizes offered by the style panel, in canvas pixels.
 pub const FONT_SIZES: [f32; 4] = [16.0, 28.0, 44.0, 64.0];
 
@@ -41,6 +43,8 @@ pub enum StyleSection {
     Shape,
     /// Arrow or line (the Arrow tool draws both).
     ArrowKind,
+    /// Box or brush (the Blur tool does both).
+    BlurKind,
     /// What an arrow has at its start.
     StartHead,
     /// What an arrow has at its end.
@@ -60,6 +64,8 @@ pub enum SizeKind {
     /// Pencil strokes and arrows.
     Line,
     Font,
+    /// The blur brush.
+    Brush,
 }
 
 /// Color and sizes for new objects, set from the style panel. Remembered between launches;
@@ -83,6 +89,10 @@ pub struct Style {
     pub shape: Shape,
     /// For blurs.
     pub blur: BlurStrength,
+    /// Whether the Blur tool paints with a brush instead of dragging a box.
+    pub blur_brush: bool,
+    /// The blur brush's width.
+    pub brush_width: f32,
     /// For text boxes.
     pub align: Align2,
     /// For text boxes and shapes; `None` is transparent (shapes are outline only).
@@ -95,7 +105,7 @@ pub struct Style {
 
 impl Default for Style {
     fn default() -> Self {
-        Self { color: PALETTE[0].0, text_color: PALETTE[0].0, line_width: LINE_WIDTHS[1], font_px: FONT_SIZES[1], hand_drawn: false, arrow_heads: ArrowHeads::default(), line: false, shape: Shape::default(), blur: BlurStrength::default(), align: Align2::LEFT_TOP, fill: None, border: true, outline: Outline::default() }
+        Self { color: PALETTE[0].0, text_color: PALETTE[0].0, line_width: LINE_WIDTHS[1], font_px: FONT_SIZES[1], hand_drawn: false, arrow_heads: ArrowHeads::default(), line: false, shape: Shape::default(), blur: BlurStrength::default(), blur_brush: false, brush_width: BRUSH_WIDTHS[1], align: Align2::LEFT_TOP, fill: None, border: true, outline: Outline::default() }
     }
 }
 
@@ -115,6 +125,7 @@ impl Style {
         match kind {
             SizeKind::Line => &mut self.line_width,
             SizeKind::Font => &mut self.font_px,
+            SizeKind::Brush => &mut self.brush_width,
         }
     }
 }

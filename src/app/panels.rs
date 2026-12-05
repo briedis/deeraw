@@ -6,7 +6,7 @@ use super::{DeerawApp, Tool};
 use crate::export::bounds;
 use crate::geometry::pan_for_zoom;
 use crate::object::{ArrowHeads, BlurStrength, Head, Kind, Outline, Shape};
-use crate::style::{Background, FONT_SIZES, LINE_WIDTHS, OUTLINE_WIDTHS, PALETTE, SizeKind, StyleSection, canvas_ui_visuals};
+use crate::style::{BRUSH_WIDTHS, Background, FONT_SIZES, LINE_WIDTHS, OUTLINE_WIDTHS, PALETTE, SizeKind, StyleSection, canvas_ui_visuals};
 use crate::widgets::{Icon, auto_color_button, align_x_button, align_y_button, arrow_head_button, align_name, blur_button, color_swatch, color_swatch_sized, icon_button, no_border_button, outline_button, pen_button, pressed, shortcut_text, size_button};
 
 /// How long a notice shows, in seconds, including its fade-out.
@@ -179,7 +179,7 @@ impl DeerawApp {
         };
         let (show_color, size_kinds) = match self.tool {
             Tool::Pencil | Tool::Arrow | Tool::Shape => (true, vec![SizeKind::Line]),
-            Tool::Blur => (false, vec![]),
+            Tool::Blur => (false, if self.style.blur_brush { vec![SizeKind::Brush] } else { vec![] }),
             Tool::Text => (true, vec![SizeKind::Font]),
             Tool::Select => {
                 let kinds: Vec<SizeKind> = targets.iter().filter_map(|&i| self.objects[i].size_mut().map(|(k, _)| k)).collect();
@@ -308,6 +308,7 @@ impl DeerawApp {
             Some(StyleSection::Shape) if !show_shape => self.style_open = None,
             Some(StyleSection::Pen) if !show_pen => self.style_open = None,
             Some(StyleSection::ArrowKind) if !show_arrow_kind => self.style_open = None,
+            Some(StyleSection::BlurKind) if self.tool != Tool::Blur => self.style_open = None,
             Some(StyleSection::StartHead | StyleSection::EndHead) if !show_heads => self.style_open = None,
             _ => {}
         }
@@ -322,6 +323,8 @@ impl DeerawApp {
         let mut new_line = None;
         let mut new_shape = None;
         let mut new_blur = None;
+        let mut new_blur_brush = None;
+        let blur_brush = self.style.blur_brush;
         let mut new_border = None;
         let mut new_outline = None;
         // The stack above the toolbar grows upwards: this panel, then the open section's options.
@@ -341,6 +344,9 @@ impl DeerawApp {
                             if show_shape {
                                 self.style_toggle(ui, StyleSection::Shape, |ui, open| icon_button(ui, open, shape_icon(shape), 14.0, shape.name()));
                             }
+                            if self.tool == Tool::Blur {
+                                self.style_toggle(ui, StyleSection::BlurKind, |ui, open| icon_button(ui, open, blur_kind_icon(blur_brush), 14.0, blur_kind_name(blur_brush)));
+                            }
                             // Just three options: shown in the bar, not as a section.
                             if show_blur {
                                 for option in BlurStrength::ALL {
@@ -357,7 +363,7 @@ impl DeerawApp {
                                 self.style_toggle(ui, StyleSection::Size(kind), |ui, open| match kind {
                                     SizeKind::Line if show_border && !border => icon_button(ui, open, Icon::StrokeWidth, 14.0, "No border"),
                                     SizeKind::Line => icon_button(ui, open, Icon::StrokeWidth, 14.0, &format!("Line width: {size:.0}px")),
-                                    SizeKind::Font => size_button(ui, open, kind, size),
+                                    SizeKind::Font | SizeKind::Brush => size_button(ui, open, kind, size),
                                 });
                             }
                             if show_outline {
@@ -417,6 +423,13 @@ impl DeerawApp {
                                     }
                                 }
                             }
+                            StyleSection::BlurKind => {
+                                for option in [false, true] {
+                                    if icon_button(ui, blur_brush == option, blur_kind_icon(option), 14.0, blur_kind_name(option)) {
+                                        new_blur_brush = Some(option);
+                                    }
+                                }
+                            }
                             StyleSection::Color => {
                                 for (swatch, name) in PALETTE {
                                     if color_swatch(ui, color == swatch, name, Some(swatch)) {
@@ -427,14 +440,15 @@ impl DeerawApp {
                             StyleSection::Size(kind) => {
                                 let current = sizes.iter().find(|(k, _)| *k == kind).map(|(_, s)| *s);
                                 let options = match kind {
-                                    SizeKind::Line => LINE_WIDTHS,
-                                    SizeKind::Font => FONT_SIZES,
+                                    SizeKind::Line => &LINE_WIDTHS[..],
+                                    SizeKind::Font => &FONT_SIZES[..],
+                                    SizeKind::Brush => &BRUSH_WIDTHS[..],
                                 };
                                 let shapes = show_border && kind == SizeKind::Line;
                                 if shapes && no_border_button(ui, !border, "No border") {
                                     new_border = Some(false);
                                 }
-                                for option in options {
+                                for &option in options {
                                     if size_button(ui, current == Some(option) && (border || !shapes), kind, option) {
                                         new_size = Some((kind, option));
                                         if shapes {
@@ -509,7 +523,7 @@ impl DeerawApp {
             redo_frame_if_resized(ui.ctx(), &area.response);
         }
 
-        if new_color.is_none() && new_size.is_none() && new_align_x.is_none() && new_align_y.is_none() && new_fill.is_none() && new_pen.is_none() && new_heads.is_none() && new_line.is_none() && new_shape.is_none() && new_blur.is_none() && new_border.is_none() && new_outline.is_none() {
+        if new_color.is_none() && new_size.is_none() && new_align_x.is_none() && new_align_y.is_none() && new_fill.is_none() && new_pen.is_none() && new_heads.is_none() && new_line.is_none() && new_shape.is_none() && new_blur.is_none() && new_blur_brush.is_none() && new_border.is_none() && new_outline.is_none() {
             return;
         }
         self.style_open = None;
@@ -586,6 +600,9 @@ impl DeerawApp {
                     *s = shape;
                 }
             }
+        }
+        if let Some(brush) = new_blur_brush {
+            self.style.blur_brush = brush;
         }
         if let Some(strength) = new_blur {
             self.style.blur = strength;
@@ -763,6 +780,14 @@ fn drawing_tool(kind: &Kind) -> Option<Tool> {
 }
 
 /// The Arrow tool's icon and name in arrow or line mode.
+fn blur_kind_icon(brush: bool) -> Icon {
+    if brush { Icon::Brush } else { Icon::Rectangle }
+}
+
+fn blur_kind_name(brush: bool) -> &'static str {
+    if brush { "Blur brush: paint over an image" } else { "Blur box: drag over an image" }
+}
+
 fn arrow_kind_icon(line: bool) -> Icon {
     if line { Icon::Line } else { Icon::Arrow }
 }

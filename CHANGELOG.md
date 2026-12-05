@@ -2,6 +2,10 @@
 
 What changed in each release. Ctrl means Cmd on macOS.
 
+## Unreleased
+
+- Blur brush: the Blur tool can paint over an image like a brush (pick it with the box/brush button in the style panel, in three sizes) to pixelate just the painted stroke.
+
 ## 0.10.8 (2026-12-05)
 
 - Arrow ends pointing at a spot on an image stay on that spot: when the image or whatever the arrow's other end is attached to moves, resizes or is cropped, the arrow stretches to keep pointing there.

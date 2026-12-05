@@ -14,7 +14,9 @@
    light colors, white around the rest; a half black/white swatch), a palette color, and `OUTLINE_WIDTHS` (2/4/6px, how far
    it reaches out); picking a color or width turns it on. Arrows paint it as a wider pass under themselves (`paint_arrow`'s
    `outline`), text as copies of an outline-colored galley on two rings around it (`paint_text_outline`), also while editing.
-   The Blur tool and selected blurs get only the three strength buttons, in the bar itself (no section).
+   The Blur tool and selected blurs get the three strength buttons, in the bar itself (no section); the Blur tool
+   also gets a box/brush section (`StyleSection::BlurKind`, `Style::blur_brush`) and, in brush mode, a brush size
+   (`SizeKind::Brush`, `BRUSH_WIDTHS` 16/32/64px, shown as dots).
    With a drawing tool it sets the style of new objects and also restyles the selected objects that tool draws
    (so the one just drawn; `drawing_tool`); with a selection it restyles every
    selected object that has that setting (undoable) and also becomes the default. Text has its own

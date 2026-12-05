@@ -90,6 +90,14 @@
      the image under it instead (blurs only take clicks then), so images aren't grabbed by their blurs. Switched to that way, clicking
      anything but a blur goes back to Select (selecting what was clicked; `blur_from_select`) until a
      new blur is dragged out; chosen with B or the toolbar, it stays for more blurs. Either way, clicking empty canvas deselects and goes back to Select. While cropping, the image shows unblurred (on screen only).
+     Brush mode (box/brush button in the style panel): paint over an image instead of dragging a box; only
+     the stroke is pixelated (`Drawing::BlurBrush`, `add_brush_blur`, `paint_mosaic_brush`: a textured mesh of
+     a disc per point and a quad per segment, mapped onto the mosaic, clipped to the image's kept area). As
+     with the box, the stroke may start outside and blurs the first image it touches. It's a blur like the
+     others with a `brush` (`Brush`: points 0..1 of the blur's rect, width 0..1 of the image's whole width,
+     so it scales with the image); its rect is the stroke's bounds cut to the image. An unselected brush
+     blur is grabbed only on its stroke, so painting next to it doesn't move it. A circle around the
+     pointer shows the brush size.
    - Text: two modes, both with an alignment and a background (`align`, `fill` on `Kind::Text`; picked in the
      style panel; background transparent by default, or a palette color). Click to place auto-width text:
      one line per Enter, the lines aligned left/center/right by the alignment's x; its rect is the text
