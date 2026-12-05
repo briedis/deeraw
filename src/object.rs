@@ -290,6 +290,10 @@ impl Object {
         }
     }
 
+    pub fn is_brush_blur(&self) -> bool {
+        matches!(self.kind, Kind::Blur { brush: Some(_), .. })
+    }
+
     /// The image a blur is on.
     pub fn blurred_image(&self) -> Option<u64> {
         match self.kind {

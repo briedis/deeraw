@@ -168,6 +168,45 @@ pub fn paint_mosaic_brush(painter: &Painter, image: &Object, points: &[Pos2], wi
     painter.with_clip_rect(painter.clip_rect().intersect(kept)).add(mesh);
 }
 
+/// A dashed line around a brush stroke through `points` (screen), `width` wide: the edge of
+/// everything within `width / 2` of its path.
+pub fn paint_brush_outline(painter: &Painter, points: &[Pos2], width: f32, color: Color32) {
+    const DASH: f32 = 4.0;
+    let radius = width / 2.0;
+    let distance = |p: Pos2| {
+        let to_points = points.iter().map(|q| q.distance(p));
+        let to_segments = points.windows(2).map(|s| crate::geometry::distance_to_segment(p, s[0], s[1]));
+        to_points.chain(to_segments).fold(f32::INFINITY, f32::min)
+    };
+    // Candidate edges: each point's circle and each segment's two sides, cut into dash-long
+    // pieces; every other piece is drawn where both its ends are on the outer edge.
+    let mut paths: Vec<Vec<Pos2>> = vec![];
+    for &c in points {
+        let n = ((std::f32::consts::TAU * radius / DASH).ceil() as usize).max(8);
+        paths.push((0..=n).map(|k| c + Vec2::angled(k as f32 / n as f32 * std::f32::consts::TAU) * radius).collect());
+    }
+    for s in points.windows(2) {
+        let along = s[1] - s[0];
+        let normal = along.normalized().rot90() * radius;
+        if normal.any_nan() || along.length() < 0.5 {
+            continue;
+        }
+        let n = (along.length() / DASH).ceil() as usize;
+        for side in [normal, -normal] {
+            paths.push((0..=n).map(|k| s[0] + along * (k as f32 / n as f32) + side).collect());
+        }
+    }
+    let stroke = Stroke::new(1.5, color);
+    for path in paths {
+        let outer: Vec<bool> = path.iter().map(|&p| distance(p) >= radius - 0.5).collect();
+        for k in (0..path.len().saturating_sub(1)).step_by(2) {
+            if outer[k] && outer[k + 1] {
+                painter.line_segment([path[k], path[k + 1]], stroke);
+            }
+        }
+    }
+}
+
 /// Lays out a text object's text. `font_px` and `frame` (the box size) are in the same unit
 /// (canvas pixels for measuring, screen points for painting). `editing` shows the markdown markup.
 pub fn layout_text(painter: &Painter, text: &str, font_px: f32, color: Color32, align: Align2, frame: Option<Vec2>, editing: bool) -> Arc<egui::Galley> {

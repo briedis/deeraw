@@ -95,8 +95,10 @@
      a disc per point and a quad per segment, mapped onto the mosaic, clipped to the image's kept area). As
      with the box, the stroke may start outside and blurs the first image it touches. It's a blur like the
      others with a `brush` (`Brush`: points 0..1 of the blur's rect, width 0..1 of the image's whole width,
-     so it scales with the image); its rect is the stroke's bounds cut to the image. An unselected brush
-     blur is grabbed only on its stroke, so painting next to it doesn't move it. A circle around the
+     so it scales with the image); its rect is the stroke's bounds cut to the image. A brush blur is grabbed
+     only on its stroke, so painting next to it doesn't move it. Instead of the selection box and handles it
+     shows a dashed outline around exactly the blurred area (`paint_brush_outlines`, `paint_brush_outline`):
+     blue when selected, faint white on every brush blur while the Blur tool is on. It resizes only with its image. A circle around the
      pointer shows the brush size.
    - Text: two modes, both with an alignment and a background (`align`, `fill` on `Kind::Text`; picked in the
      style panel; background transparent by default, or a palette color). Click to place auto-width text:

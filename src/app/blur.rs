@@ -157,6 +157,31 @@ impl DeerawApp {
         }
     }
 
+    /// A brush blur's stroke: its points and width, in canvas pixels.
+    pub(super) fn brush_stroke(&self, obj: &Object) -> Option<(Vec<Pos2>, f32)> {
+        let Kind::Blur { image, brush: Some(brush), .. } = &obj.kind else { return None };
+        let full = self.full_image_rect(*image)?;
+        Some((brush.points.iter().map(|p| obj.rect.lerp_inside(p.to_vec2())).collect(), brush.width * full.width()))
+    }
+
+    /// Dashed outlines around brush blurs: the selected ones, and with the Blur tool all of them
+    /// (fainter), so it's clear what's blurred where.
+    pub(super) fn paint_brush_outlines(&self, painter: &egui::Painter, to_screen_pos: impl Fn(Pos2) -> Pos2, scale: f32) {
+        for obj in &self.objects {
+            let selected = self.selected.contains(&obj.id);
+            if !selected && self.tool != Tool::Blur {
+                continue;
+            }
+            let Some((points, width)) = self.brush_stroke(obj) else { continue };
+            let points: Vec<Pos2> = points.into_iter().map(&to_screen_pos).collect();
+            let color = if selected { super::SELECTION_COLOR } else { egui::Color32::from_white_alpha(160) };
+            if !selected {
+                crate::paint::paint_brush_outline(painter, &points, width * scale + 2.0, egui::Color32::from_black_alpha(100));
+            }
+            crate::paint::paint_brush_outline(painter, &points, width * scale, color);
+        }
+    }
+
     /// Where image `id`'s whole, uncropped texture is (canvas pixels).
     fn full_image_rect(&self, id: u64) -> Option<Rect> {
         self.objects.iter().find_map(|o| match o.kind {

@@ -212,7 +212,7 @@ impl DeerawApp {
                     near || ui.ctx().is_being_dragged(id)
                 }
                 // A painted blur only where it's painted, so painting next to it doesn't grab it.
-                Kind::Blur { image, brush: Some(ref brush), .. } if !self.selected.contains(&obj.id) => {
+                Kind::Blur { image, brush: Some(ref brush), .. } => {
                     let width = image_widths.iter().find(|(id, _)| *id == image).map_or(0.0, |(_, w)| *w);
                     let radius = brush.width * width * scale / 2.0;
                     let points: Vec<Pos2> = brush.points.iter().map(|p| rect.lerp_inside(p.to_vec2())).collect();
@@ -374,6 +374,7 @@ impl DeerawApp {
             }
             None => {}
         }
+        self.paint_brush_outlines(&painter, to_screen_pos, scale);
         // The blur brush's size around the pointer.
         if blurring
             && self.style.blur_brush

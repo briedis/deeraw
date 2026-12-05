@@ -27,7 +27,7 @@ impl DeerawApp {
     ) {
         // Several selected: just outline each, no handles.
         if self.selected.len() > 1 {
-            for obj in self.objects.iter().filter(|o| self.selected.contains(&o.id)) {
+            for obj in self.objects.iter().filter(|o| self.selected.contains(&o.id) && !o.is_brush_blur()) {
                 let rect = to_screen(obj.rect).expand(2.0);
                 ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, SELECTION_COLOR), StrokeKind::Outside);
             }
@@ -37,6 +37,10 @@ impl DeerawApp {
         let Some(obj) = self.objects.iter_mut().find(|o| self.selected.contains(&o.id)) else {
             return;
         };
+        // Brush blurs show their dashed outline instead (`paint_brush_outlines`), no handles.
+        if obj.is_brush_blur() {
+            return;
+        }
         // Blurs, strokes and arrows don't line up with anything.
         let targets = if obj.bindable() { align_candidates(self.resize_drag.as_ref().map_or(obj.rect, |d| d.start), &targets) } else { vec![] };
         if self.editing == Some(obj.id) {
