@@ -553,6 +553,11 @@ impl DeerawApp {
         // The cursor image is sticky between frames, so it must be cleared explicitly.
         let cursor = match self.tool {
             _ if !background.hovered() => None,
+            // The brush shows its size as a circle (painted with the canvas), not a cursor.
+            Tool::Blur if self.style.blur_brush && self.cropping.is_none() => {
+                background.ctx.set_cursor_icon(CursorIcon::None);
+                None
+            }
             Tool::Pencil | Tool::Arrow | Tool::Shape | Tool::Blur => Some(self.crosshair.get_or_insert_with(crosshair_cursor)),
             Tool::Text => Some(self.i_beam.get_or_insert_with(i_beam_cursor)),
             Tool::Select => None,
