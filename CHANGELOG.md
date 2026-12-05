@@ -2,9 +2,9 @@
 
 What changed in each release. Ctrl means Cmd on macOS.
 
-## Unreleased
+## 0.10.9 (2026-12-06)
 
-- Blur brush: the Blur tool can paint over an image like a brush (pick it with the box/brush button in the style panel, in three sizes) to pixelate just the painted stroke.
+- Blur brush: the Blur tool can paint over an image like a brush (pick it with the box/brush button in the style panel, in three sizes) to pixelate just the painted stroke. A painted blur shows a dashed outline around exactly what's blurred when selected (and faintly with the Blur tool), and is grabbed only on its stroke.
 
 ## 0.10.8 (2026-12-05)
 
