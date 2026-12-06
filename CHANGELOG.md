@@ -2,6 +2,10 @@
 
 What changed in each release. Ctrl means Cmd on macOS.
 
+## Unreleased
+
+- Rotate images: right-click an image and pick Rotate left or Rotate right to turn it a quarter. Its blurs and the annotations on it turn along.
+
 ## 0.10.9 (2026-12-06)
 
 - Blur brush: the Blur tool can paint over an image like a brush (pick it with the box/brush button in the style panel, in three sizes) to pixelate just the painted stroke. A painted blur shows a dashed outline around exactly what's blurred when selected (and faintly with the Blur tool), and is grabbed only on its stroke.

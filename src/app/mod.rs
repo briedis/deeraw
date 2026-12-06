@@ -13,6 +13,7 @@ mod menu;
 mod panels;
 #[cfg(not(target_arch = "wasm32"))]
 mod preferences;
+mod rotate;
 #[cfg(any(target_os = "macos", windows))]
 mod screenshot;
 mod selection;

@@ -3,6 +3,7 @@
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 
 use super::DeerawApp;
+use super::rotate::Turn;
 use super::menu::{MENU_MIN_WIDTH, MENU_SEPARATOR_SPACING, menu_style};
 use crate::object::Object;
 use crate::widgets::menu_item;
@@ -86,6 +87,14 @@ impl DeerawApp {
                 ui.set_min_width(MENU_MIN_WIDTH);
                 self.arrange_items(ui);
                 ui.add(egui::Separator::default().spacing(MENU_SEPARATOR_SPACING));
+                if self.selected_image().is_some() {
+                    for (label, turn) in [("Rotate left", Turn::Left), ("Rotate right", Turn::Right)] {
+                        if menu_item(ui, label, None, true) {
+                            self.rotate_selected_image(ui.ctx(), turn);
+                        }
+                    }
+                    ui.add(egui::Separator::default().spacing(MENU_SEPARATOR_SPACING));
+                }
                 if menu_item(ui, "Duplicate", Some(KeyboardShortcut::new(Modifiers::COMMAND, Key::D)), true) {
                     self.duplicate_selected();
                 }

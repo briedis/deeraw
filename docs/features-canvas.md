@@ -61,11 +61,15 @@
    20px, on top, and selected). Ctrl+A selects everything (and switches to Select).
    **Arranging** (`app/arrange.rs`): Bring to front (Ctrl+Shift+]), Bring forward (Ctrl+]), Send backward (Ctrl+[),
    Send to back (Ctrl+Shift+[), in the Edit menu and the context menu. Right-clicking an object (with Select) selects it
-   unless it's already selected and opens that menu (the four, Duplicate, Delete) at the pointer; it's a `Popup` on the
+   unless it's already selected and opens that menu (the four, Rotate for an image, Duplicate, Delete) at the pointer; it's a `Popup` on the
    canvas background, since arrows and shapes only have a widget near the pointer. What's on a selected image (`riders`)
    moves along, and blurs go with their image and never move alone, so they stay above it. One step goes past the
    nearest object the selection overlaps (non-overlapping ones would show no change), never past another selected one;
    items that would change nothing are disabled.
+   **Rotating** (`app/rotate.rs`): with one image selected, the context menu also has Rotate left and Rotate right,
+   which turn its pixels a quarter (a new texture; `uv` turns along) around the kept part's center. Its blurs (`area`,
+   brush points and width) and arrow ends pinned to spots on it stay on the same pixels; its riders turn along
+   (arrows, strokes and shapes fully, text and images only move).
    **Multi-select:** Ctrl+click (canvas or layers panel) toggles an object in the selection;
    dragging on empty canvas draws a selection box that selects objects entirely inside it
    (Ctrl adds to the selection). Dragging any selected object moves them all. With several
