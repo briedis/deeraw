@@ -70,6 +70,21 @@
    which turn its pixels a quarter (a new texture; `uv` turns along) around the kept part's center. Its blurs (`area`,
    brush points and width) and arrow ends pinned to spots on it stay on the same pixels; its riders turn along
    (arrows, strokes and shapes fully, text and images only move).
+   **Turning** (rotation handle): a single selected image or text has a round handle with a circular arrow
+   above its top side, past the top arrow snap circle (`ANCHOR_GAP` + `ROTATION_HANDLE_GAP`); dragging it turns
+   the object around its center (Shift snaps to 15°; `tidy_angle`). The turn is `Object::angle` (radians,
+   clockwise on screen, around `rect`'s center; `rect` stays where the object is unturned; saved in History,
+   left out when 0). Painting a turned object paints it unturned into a throwaway layer and turns the shapes
+   (`paint_turned`; meshes clipped by a clip rect, i.e. brush blurs, are clipped geometrically first). Its outline
+   and 8 handles turn along; resizing works along its own sides (the pointer is turned back by the turn at drag
+   start, `ResizeDrag::turn`), and `keep_turned` moves the result so the fixed side stays where it showed (text
+   growing as it's typed too). Turned objects are hit only inside their turned rect, don't line up when resized,
+   and text is edited unturned. Crop mode on a turned image shows turned (`crop_ui` paints through `paint_turned`,
+   turns the pointer back) and shifts the image as the kept part's center moves, so nothing moves on screen. Blurs turn with their image (`shown_turn`): their `rect`
+   and `area` stay in the image's unturned frame, so a box or brush blur drawn on a turned image is turned back
+   onto it (a box lines up with the image's sides), and a moved blur moves by the turned-back offset. Arrow
+   anchors and pins (`binding_point`, `pin_at`) turn with the object. Export bounds, the title's size, the
+   selection box and riders use the turned bounding boxes.
    **Multi-select:** Ctrl+click (canvas or layers panel) toggles an object in the selection;
    dragging on empty canvas draws a selection box that selects objects entirely inside it
    (Ctrl adds to the selection). Dragging any selected object moves them all. With several

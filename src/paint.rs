@@ -5,7 +5,7 @@ use std::sync::Arc;
 use eframe::egui::{self, Align2, Color32, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, emath::GuiRounding, emath::Rot2, epaint::PathShape};
 
 use crate::markdown;
-use crate::geometry::{crop_uv, diamond, uncropped_rect};
+use crate::geometry::{Turn, crop_uv, diamond, uncropped_rect};
 use crate::object::{ArrowHeads, BlurStrength, Brush, Head, Kind, Object, Shape};
 use crate::stroke::{paint_hand_drawn, paint_plain};
 
@@ -29,8 +29,146 @@ pub fn snap_to_pixels(painter: &Painter, screen: Rect) -> Rect {
     screen.translate(screen.min.round_to_pixels(painter.pixels_per_point()) - screen.min)
 }
 
-/// `objects` are all the objects being painted, where a blur finds its image.
+/// `objects` are all the objects being painted, where a blur finds its image. `rect` is
+/// `obj.rect` on screen, unturned; a turned object (or a blur on a turned image) shows turned.
 pub fn paint_object(painter: &Painter, obj: &Object, objects: &[Object], rect: Rect, to_screen_pos: impl Fn(Pos2) -> Pos2, scale: f32) {
+    let turn = shown_turn(obj, objects).map(&to_screen_pos);
+    paint_turned(painter, turn, |painter| paint_unturned(painter, obj, objects, rect, to_screen_pos, scale));
+}
+
+/// What `paint` paints, turned by `turn` (screen points).
+pub fn paint_turned(painter: &Painter, turn: Turn, paint: impl FnOnce(&Painter)) {
+    if turn.is_none() {
+        return paint(painter);
+    }
+    // Painted on a throwaway layer, whose shapes are taken back and turned.
+    let layer = egui::LayerId::new(painter.layer_id().order, egui::Id::unique("deeraw-turned"));
+    paint(&Painter::new(painter.ctx().clone(), layer, Rect::EVERYTHING));
+    let list = painter.ctx().graphics_mut(|graphics| std::mem::take(graphics.entry(layer)));
+    let rot = Rot2::from_angle(turn.angle);
+    let pixel = 1.0 / painter.pixels_per_point();
+    for clipped in list.all_entries() {
+        let mut shape = clipped.shape.clone();
+        if let egui::Shape::Mesh(mesh) = &shape {
+            // A clip rect can't turn: clip the mesh itself (brush blurs, cut to their image).
+            if clipped.clip_rect != Rect::EVERYTHING {
+                shape = egui::Shape::mesh(clip_mesh(mesh, clipped.clip_rect));
+            } else if let Some(feathered) = feather_quad(mesh, pixel) {
+                shape = egui::Shape::mesh(feathered);
+            }
+        }
+        painter.add(turn_shape(shape, rot, turn.pivot));
+    }
+}
+
+/// `shape` turned by `rot` around `pivot`.
+fn turn_shape(shape: egui::Shape, rot: Rot2, pivot: Pos2) -> egui::Shape {
+    let turn = |p: Pos2| pivot + rot * (p - pivot);
+    match shape {
+        egui::Shape::Vec(shapes) => egui::Shape::Vec(shapes.into_iter().map(|s| turn_shape(s, rot, pivot)).collect()),
+        egui::Shape::Mesh(mesh) => {
+            let mut mesh = Arc::unwrap_or_clone(mesh);
+            mesh.rotate(rot, pivot);
+            egui::Shape::mesh(mesh)
+        }
+        egui::Shape::Text(mut text) => {
+            text.pos = turn(text.pos);
+            text.angle += rot.angle();
+            egui::Shape::Text(text)
+        }
+        egui::Shape::Rect(r) => {
+            let corners = [r.rect.left_top(), r.rect.right_top(), r.rect.right_bottom(), r.rect.left_bottom()];
+            egui::Shape::Path(PathShape::convex_polygon(corners.map(turn).to_vec(), r.fill, r.stroke))
+        }
+        egui::Shape::Path(mut path) => {
+            path.points.iter_mut().for_each(|p| *p = turn(*p));
+            egui::Shape::Path(path)
+        }
+        egui::Shape::LineSegment { points, stroke } => egui::Shape::LineSegment { points: points.map(turn), stroke },
+        egui::Shape::Circle(mut circle) => {
+            circle.center = turn(circle.center);
+            egui::Shape::Circle(circle)
+        }
+        shape => shape,
+    }
+}
+
+/// An image's quad (as `Shape::image` makes it) with soft edges: a band `width` wide across each
+/// edge fading out, as egui's feathering does for shapes, so it isn't jagged once turned.
+/// `None` for any other mesh.
+fn feather_quad(mesh: &egui::Mesh, width: f32) -> Option<egui::Mesh> {
+    let [a, b, c, d] = mesh.vertices[..] else { return None };
+    let rect = Rect::from_min_max(a.pos, c.pos);
+    if mesh.indices.len() != 6 || b.pos != rect.right_top() || d.pos != rect.left_bottom() || !rect.is_positive() {
+        return None;
+    }
+    let uv = Rect::from_min_max(a.uv, c.uv);
+    let corners = |r: Rect| [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
+    let mut out = egui::Mesh::with_texture(mesh.texture_id);
+    // Inner ring (opaque) then outer ring (transparent), both showing the edge pixels.
+    let inner = rect.shrink(width / 2.0);
+    let outer = rect.expand(width / 2.0);
+    for (r, color) in [(inner, a.color), (outer, egui::Color32::TRANSPARENT)] {
+        for (pos, uv) in corners(r).into_iter().zip(corners(uv)) {
+            out.vertices.push(egui::epaint::Vertex { pos, uv, color });
+        }
+    }
+    out.add_triangle(0, 1, 2);
+    out.add_triangle(0, 2, 3);
+    for k in 0..4 {
+        let next = (k + 1) % 4;
+        out.add_triangle(k, next, 4 + next);
+        out.add_triangle(k, 4 + next, 4 + k);
+    }
+    Some(out)
+}
+
+/// The part of `mesh` inside `rect`: each triangle cut to it.
+fn clip_mesh(mesh: &egui::Mesh, rect: Rect) -> egui::Mesh {
+    use egui::epaint::Vertex;
+    let lerp = |a: &Vertex, b: &Vertex, t: f32| Vertex { pos: a.pos.lerp(b.pos, t), uv: a.uv.lerp(b.uv, t), color: a.color };
+    // Each side as: how far a point is inside it.
+    let sides: [&dyn Fn(Pos2) -> f32; 4] =
+        [&|p| p.x - rect.min.x, &|p| rect.max.x - p.x, &|p| p.y - rect.min.y, &|p| rect.max.y - p.y];
+    let mut out = egui::Mesh::with_texture(mesh.texture_id);
+    for tri in mesh.indices.chunks_exact(3) {
+        let mut polygon: Vec<Vertex> = tri.iter().map(|&i| mesh.vertices[i as usize]).collect();
+        for inside in sides {
+            let input = std::mem::take(&mut polygon);
+            for (k, a) in input.iter().enumerate() {
+                let b = &input[(k + 1) % input.len()];
+                let (da, db) = (inside(a.pos), inside(b.pos));
+                if da >= 0.0 {
+                    polygon.push(*a);
+                }
+                if (da >= 0.0) != (db >= 0.0) {
+                    polygon.push(lerp(a, b, da / (da - db)));
+                }
+            }
+            if polygon.is_empty() {
+                break;
+            }
+        }
+        if polygon.len() >= 3 {
+            let first = out.vertices.len() as u32;
+            out.vertices.extend(&polygon);
+            for k in 1..polygon.len() as u32 - 1 {
+                out.add_triangle(first, first + k, first + k + 1);
+            }
+        }
+    }
+    out
+}
+
+/// How `obj` shows turned, canvas pixels: its own turn, or for a blur its image's.
+pub fn shown_turn(obj: &Object, objects: &[Object]) -> Turn {
+    match obj.kind {
+        Kind::Blur { image, .. } => objects.iter().find(|o| o.id == image).map_or(Turn::NONE, Object::turn),
+        _ => obj.turn(),
+    }
+}
+
+fn paint_unturned(painter: &Painter, obj: &Object, objects: &[Object], rect: Rect, to_screen_pos: impl Fn(Pos2) -> Pos2, scale: f32) {
     match &obj.kind {
         Kind::Image { texture, uv, .. } => {
             painter.image(texture.id(), snap_to_pixels(painter, rect), *uv, Color32::WHITE);

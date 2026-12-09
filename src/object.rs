@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use eframe::egui::{Align2, Color32, ColorImage, Pos2, Rect, TextureHandle, Vec2};
 
-use crate::geometry::uncropped_rect;
+use crate::geometry::{Turn, uncropped_rect};
 use crate::style::{OUTLINE_WIDTHS, SizeKind, outline_color};
 
 /// An object on the canvas. `rect` is in canvas pixels (physical pixels
@@ -15,6 +15,9 @@ pub struct Object {
     pub rect: Rect,
     /// Width / height the object was created with; corner resizing restores it.
     pub aspect: f32,
+    /// How far it's turned around its rect's center, in radians, clockwise on screen. Only
+    /// images and text turn; `rect` is where it is unturned. A blur turns with its image.
+    pub angle: f32,
     pub kind: Kind,
 }
 
@@ -255,7 +258,7 @@ pub struct Binding {
 
 /// How far outside a side's center an attached arrow ends, in canvas pixels.
 /// Far enough that its circle clears the edge resize handles at 100% zoom.
-const ANCHOR_GAP: f32 = 16.0;
+pub const ANCHOR_GAP: f32 = 16.0;
 
 /// Where an arrow attached to `side` of `rect` ends: just outside the side's center (or at the
 /// spot, for `Side::Point`, taken as 0..1 of `rect`).
@@ -271,10 +274,26 @@ impl Object {
     /// Where an arrow end bound to `side` of this object goes (canvas pixels). A pinned spot
     /// on an image is relative to the whole, uncropped image.
     pub fn binding_point(&self, side: Side) -> Pos2 {
-        match (side, &self.kind) {
+        let point = match (side, &self.kind) {
             (Side::Point(_), Kind::Image { uv, .. }) => anchor(uncropped_rect(self.rect, *uv), side),
             _ => anchor(self.rect, side),
-        }
+        };
+        self.turn().apply(point)
+    }
+
+    /// Its own turn, around its center.
+    pub fn turn(&self) -> Turn {
+        Turn { angle: self.angle, pivot: self.rect.center() }
+    }
+
+    /// Images and text can be turned.
+    pub fn turnable(&self) -> bool {
+        matches!(self.kind, Kind::Image { .. } | Kind::Text { .. })
+    }
+
+    /// The axis-aligned box around it as it shows (turned), canvas pixels.
+    pub fn bounds(&self) -> Rect {
+        self.turn().bounds(self.rect)
     }
 
     /// Text, images and shapes; arrows attach to them.
@@ -288,6 +307,10 @@ impl Object {
             Kind::Image { uv, .. } => Some(uncropped_rect(self.rect, uv)),
             _ => None,
         }
+    }
+
+    pub fn is_blur(&self) -> bool {
+        matches!(self.kind, Kind::Blur { .. })
     }
 
     pub fn is_brush_blur(&self) -> bool {
@@ -440,11 +463,22 @@ mod tests {
     }
 
     #[test]
+    fn anchors_turn_with_the_object() {
+        let rect = Rect::from_center_size(Pos2::ZERO, Vec2::new(100.0, 40.0));
+        let kind = Kind::Text { text: "hi".into(), font_px: 16.0, color: Color32::BLACK, align: Align2::LEFT_TOP, fill: None, frame: None, outline: Outline::default() };
+        let text = Object { id: 1, rect, aspect: 1.0, angle: std::f32::consts::FRAC_PI_2, kind };
+        // A quarter turn clockwise: the right side's anchor ends up below.
+        let p = text.binding_point(Side::Right);
+        assert!((p - Pos2::new(0.0, 50.0 + ANCHOR_GAP)).length() < 1e-3, "{p:?}");
+    }
+
+    #[test]
     fn shapes_stay_visible() {
         let shape = |border, fill| Object {
             id: 1,
             rect: Rect::ZERO,
             aspect: 1.0,
+            angle: 0.0,
             kind: Kind::Shape { shape: Shape::Rectangle, color: Color32::RED, width: 3.0, border, fill },
         };
         let parts = |o: Object| match o.kind {

@@ -6,12 +6,13 @@ use eframe::egui::{self, Color32, ColorImage, Painter, Pos2, Rect, Vec2};
 use eframe::egui_wgpu::{self, wgpu};
 
 use crate::object::Object;
-use crate::paint::paint_object;
+use crate::paint::{paint_object, shown_turn};
 
-/// Bounding box of `objects`, in canvas pixels.
+/// Bounding box of `objects` as they show (turned), in canvas pixels.
 pub fn bounds(objects: &[Object]) -> Option<Rect> {
+    let shown = |obj: &Object| shown_turn(obj, objects).bounds(obj.rect);
     let first = objects.first()?;
-    Some(objects.iter().fold(first.rect, |acc, obj| acc.union(obj.rect)))
+    Some(objects.iter().fold(shown(first), |acc, obj| acc.union(shown(obj))))
 }
 
 /// Paints `objects` with `region` (canvas pixels) at the origin and `scale` points per

@@ -24,6 +24,8 @@ pub struct SavedObject {
     pub id: u64,
     pub rect: Rect,
     pub aspect: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angle: f32,
     pub kind: SavedKind,
 }
 
@@ -45,10 +47,14 @@ pub fn save(objects: &[Object], background: Background, mut key: impl FnMut(&Arc
                 Kind::Image { uv, pixels, .. } => SavedKind::Image { image: key(&pixels.0), uv: *uv },
                 kind => SavedKind::Other(kind.clone()),
             };
-            SavedObject { id: obj.id, rect: obj.rect, aspect: obj.aspect, kind }
+            SavedObject { id: obj.id, rect: obj.rect, aspect: obj.aspect, angle: obj.angle, kind }
         })
         .collect();
     SavedDrawing { version: VERSION, background, objects }
+}
+
+fn is_zero(angle: &f32) -> bool {
+    *angle == 0.0
 }
 
 /// The keys of the images `drawing` uses.
@@ -98,7 +104,7 @@ pub fn restore(
                     kind
                 }
             };
-            Some(Object { id, rect: obj.rect, aspect: obj.aspect, kind })
+            Some(Object { id, rect: obj.rect, aspect: obj.aspect, angle: obj.angle, kind })
         })
         .collect();
     let images: Vec<u64> = objects.iter().filter(|o| matches!(o.kind, Kind::Image { .. })).map(|o| o.id).collect();
@@ -129,7 +135,7 @@ mod tests {
     }
 
     fn object(id: u64, kind: Kind) -> Object {
-        Object { id, rect: Rect::from_min_size(Pos2::new(id as f32, 2.0), Vec2::new(30.0, 20.0)), aspect: 1.5, kind }
+        Object { id, rect: Rect::from_min_size(Pos2::new(id as f32, 2.0), Vec2::new(30.0, 20.0)), aspect: 1.5, angle: 0.0, kind }
     }
 
     /// One of each kind, with an arrow attached to the image and a blur on it.

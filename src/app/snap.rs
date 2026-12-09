@@ -4,7 +4,7 @@ use eframe::egui::{self, Color32, CursorIcon, Painter, PointerButton, Pos2, Rect
 
 use super::{DeerawApp, Drawing, SELECTION_COLOR};
 use crate::geometry::{snap_angle, uncropped_rect};
-use crate::object::{Binding, Kind, Side, anchor};
+use crate::object::{Binding, Kind, Side};
 
 /// An object's snap circles show while the pointer is this close to its border, in points.
 const SHOW_DISTANCE: f32 = 40.0;
@@ -42,7 +42,7 @@ impl DeerawApp {
         self.objects
             .iter()
             .filter(|o| o.bindable())
-            .flat_map(|o| Side::ALL.map(|side| (Binding { id: o.id, side }, anchor(o.rect, side))))
+            .flat_map(|o| Side::ALL.map(|side| (Binding { id: o.id, side }, o.binding_point(side))))
             .map(|(binding, p)| (binding, p, to_screen_pos(p).distance(pointer)))
             .filter(|(.., distance)| *distance <= SNAP_DISTANCE)
             .min_by(|a, b| a.2.total_cmp(&b.2))
@@ -61,14 +61,15 @@ impl DeerawApp {
         to_screen_pos: impl Fn(Pos2) -> Pos2,
     ) {
         for obj in self.objects.iter().filter(|o| o.bindable()) {
-            let rect = Rect::from_min_max(to_screen_pos(obj.rect.min), to_screen_pos(obj.rect.max));
+            let bounds = obj.bounds();
+            let rect = Rect::from_min_max(to_screen_pos(bounds.min), to_screen_pos(bounds.max));
             let near = all || pointer.is_some_and(|p| rect.signed_distance_to_pos(p).abs() <= SHOW_DISTANCE);
             let attached = active.iter().flatten().any(|b| b.id == obj.id);
             if !near && !attached {
                 continue;
             }
             for side in Side::ALL {
-                let center = to_screen_pos(anchor(obj.rect, side));
+                let center = to_screen_pos(obj.binding_point(side));
                 if active.contains(&Some(Binding { id: obj.id, side })) {
                     painter.circle_filled(center, ACTIVE_RADIUS, SELECTION_COLOR);
                 } else {
@@ -94,7 +95,7 @@ impl DeerawApp {
             .objects
             .iter()
             .filter(|o| o.bindable())
-            .flat_map(|o| Side::ALL.into_iter().enumerate().map(|(i, side)| (Binding { id: o.id, side }, anchor(o.rect, side), i)))
+            .flat_map(|o| Side::ALL.into_iter().enumerate().map(|(i, side)| (Binding { id: o.id, side }, o.binding_point(side), i)))
             .collect();
         for (binding, start, i) in circles {
             let hit = Rect::from_center_size(to_screen_pos(start), Vec2::splat(2.0 * SNAP_DISTANCE));
@@ -150,7 +151,9 @@ impl DeerawApp {
     /// A pin for an arrow end at `p` (canvas pixels): the spot under it on the topmost image there.
     pub(super) fn pin_at(&self, p: Pos2) -> Option<Binding> {
         self.objects.iter().rev().find_map(|o| match o.kind {
-            Kind::Image { uv, .. } if o.rect.contains(p) => {
+            // On a turned image: the spot under it unturned.
+            Kind::Image { uv, .. } if o.rect.contains(o.turn().undo(p)) => {
+                let p = o.turn().undo(p);
                 let full = uncropped_rect(o.rect, uv);
                 Some(Binding { id: o.id, side: Side::Point(((p - full.min) / full.size()).to_pos2()) })
             }
@@ -193,7 +196,7 @@ mod tests {
     use eframe::egui::{Color32, Vec2};
 
     use super::*;
-    use crate::object::{ArrowHeads, Object};
+    use crate::object::{ArrowHeads, Object, anchor};
 
     fn app_with_arrow_on_text() -> DeerawApp {
         let mut app = DeerawApp::default();
@@ -311,7 +314,7 @@ mod tests {
         let start = anchor(app.objects[1].rect, Side::Left);
         let end = Pos2::new(25.0, 10.0);
         let kind = Kind::Arrow { start, end, color: Color32::BLACK, width: 2.0, heads: Some(ArrowHeads::default()), bindings: [Some(side), Some(pin)], outline: Default::default() };
-        app.objects.push(Object { id: 10, rect: Rect::from_two_pos(start, end), aspect: 1.0, kind });
+        app.objects.push(Object { id: 10, rect: Rect::from_two_pos(start, end), aspect: 1.0, angle: 0.0, kind });
         let ends = |app: &DeerawApp| match app.objects[2].kind {
             Kind::Arrow { start, end, .. } => (start, end),
             _ => panic!(),

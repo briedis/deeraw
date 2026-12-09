@@ -3,7 +3,7 @@
 use eframe::egui::{self, PointerButton, Pos2, Rect, Vec2};
 
 use super::{DeerawApp, Drawing, Notice, Tool};
-use crate::geometry::{MIN_SIZE, crop_uv, uncropped_rect};
+use crate::geometry::{MIN_SIZE, Turn, crop_uv, uncropped_rect};
 use crate::mosaic::{load_mosaics, source_block};
 use crate::object::{Brush, Kind, Object};
 
@@ -102,7 +102,7 @@ impl DeerawApp {
         let id = self.next_id;
         self.next_id += 1;
         let kind = Kind::Blur { image, area, strength: self.style.blur, brush };
-        self.objects.insert(index + 1, Object { id, rect, aspect: rect.aspect_ratio(), kind });
+        self.objects.insert(index + 1, Object { id, rect, aspect: rect.aspect_ratio(), angle: 0.0, kind });
         self.selected = vec![id];
     }
 
@@ -118,7 +118,7 @@ impl DeerawApp {
         let area = crop_uv(uncropped_rect(self.objects[index].rect, uv), rect);
         let id = self.next_id;
         self.next_id += 1;
-        self.objects.insert(index + 1, Object { id, rect, aspect: rect.aspect_ratio(), kind: Kind::Blur { image, area, strength: self.style.blur, brush: None } });
+        self.objects.insert(index + 1, Object { id, rect, aspect: rect.aspect_ratio(), angle: 0.0, kind: Kind::Blur { image, area, strength: self.style.blur, brush: None } });
         self.selected = vec![id];
     }
 
@@ -197,6 +197,8 @@ impl DeerawApp {
             }
             shown.push(obj.id);
             let outline = &self.brush_outlines[&obj.id];
+            let turn = obj.blurred_image().map_or(Turn::NONE, |i| self.image_turn(i));
+            let to_screen_pos = |p| to_screen_pos(turn.apply(p));
             let mut add = |dashes: &[[Pos2; 2]], color| {
                 let stroke = egui::Stroke::new(1.5, color);
                 shapes.extend(dashes.iter().map(|&[a, b]| egui::Shape::line_segment([to_screen_pos(a), to_screen_pos(b)], stroke)));
@@ -210,6 +212,11 @@ impl DeerawApp {
         painter.extend(shapes);
     }
 
+    /// How image `id` is turned (none if it's gone).
+    pub(super) fn image_turn(&self, id: u64) -> Turn {
+        self.objects.iter().find(|o| o.id == id).map_or(Turn::NONE, Object::turn)
+    }
+
     /// Where image `id`'s whole, uncropped texture is (canvas pixels).
     fn full_image_rect(&self, id: u64) -> Option<Rect> {
         self.objects.iter().find_map(|o| match o.kind {
@@ -221,7 +228,7 @@ impl DeerawApp {
 
 /// The topmost image overlapping `rect` (canvas pixels).
 fn image_touching(objects: &[Object], rect: Rect) -> Option<u64> {
-    objects.iter().rev().find(|o| matches!(o.kind, Kind::Image { .. }) && o.rect.intersects(rect)).map(|o| o.id)
+    objects.iter().rev().find(|o| matches!(o.kind, Kind::Image { .. }) && o.bounds().intersects(rect)).map(|o| o.id)
 }
 
 #[cfg(test)]

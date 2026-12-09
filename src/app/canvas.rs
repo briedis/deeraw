@@ -8,9 +8,9 @@ use super::{DeerawApp, Drawing, MAX_ZOOM_LEVEL, MIN_TEXT_BOX, MIN_ZOOM_LEVEL, SE
 use crate::cursor::{crosshair_cursor, grabbing_cursor, hand_cursor, i_beam_cursor};
 use crate::export::{Export, ExportTarget};
 use crate::markdown::{self, toggle_marker};
-use crate::geometry::{MIN_SIZE, align_candidates, align_guides, align_offset, distance_to_outline, distance_to_segment, normalize, pan_for_zoom, snap_angle};
+use crate::geometry::{MIN_SIZE, Turn, keep_turned, align_candidates, align_guides, align_offset, distance_to_outline, distance_to_segment, normalize, pan_for_zoom, snap_angle};
 use crate::object::{ArrowHeads, Kind};
-use crate::paint::{layout_text, paint_arrow, paint_row_fills, paint_text_outline, text_padding, paint_checkerboard, paint_mosaic, paint_mosaic_brush, paint_object, paint_shape, text_layout_job};
+use crate::paint::{layout_text, paint_arrow, paint_row_fills, paint_text_outline, text_padding, paint_checkerboard, paint_mosaic, paint_mosaic_brush, paint_object, paint_shape, paint_turned, shown_turn, text_layout_job};
 use crate::stroke::{add_stroke_points, paint_hand_drawn, paint_plain, speed_pressures};
 use crate::style::{Background, Style};
 
@@ -177,6 +177,8 @@ impl DeerawApp {
         let mut menu_on = None;
         // Images' whole widths, which painted blurs' brush widths are relative to.
         let image_widths: Vec<(u64, f32)> = self.objects.iter().filter_map(|o| Some((o.id, o.full_rect()?.width()))).collect();
+        // Blurs turn with their images.
+        let image_turns: Vec<(u64, Turn)> = self.objects.iter().filter(|o| o.turnable()).map(|o| (o.id, o.turn())).collect();
         for obj in &mut self.objects {
             let editing = self.editing == Some(obj.id);
             if let Kind::Text { text, font_px, color, align, frame, .. } = &obj.kind {
@@ -188,24 +190,32 @@ impl DeerawApp {
                     None => galley.size() + 2.0 * text_padding(*font_px),
                 };
                 let size = size.max(Vec2::splat(MIN_SIZE));
-                obj.rect = Rect::from_min_size(obj.rect.min, size);
+                // A turned text stays put where it starts as it grows.
+                obj.rect = keep_turned(obj.rect, Rect::from_min_size(obj.rect.min, size), obj.angle);
             }
             if let Kind::Arrow { start, end, .. } = obj.kind {
                 obj.rect = Rect::from_two_pos(start, end);
             }
             let rect = to_screen(obj.rect);
+            let turn = match obj.kind {
+                Kind::Blur { image, .. } => image_turns.iter().find(|(id, _)| *id == image).map_or(Turn::NONE, |(_, t)| *t),
+                _ => obj.turn(),
+            };
+            let screen_turn = turn.map(to_screen_pos);
+            // The pointer where it is on the unturned object.
+            let pointer = ui.input(|i| i.pointer.hover_pos()).map(|p| screen_turn.undo(p));
             let id = egui::Id::unique(("object", obj.id));
             // Arrows and unfilled shapes are only grabbed near their line, not anywhere in their
             // bounding box (a selected shape is, so it's easy to move).
             let hit = match obj.kind {
                 Kind::Shape { shape, width, fill: None, .. } if !self.selected.contains(&obj.id) => {
-                    let near = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| {
+                    let near = pointer.is_some_and(|p| {
                         distance_to_outline(shape, rect, p) <= ARROW_HIT_DISTANCE + width * scale / 2.0
                     });
                     near || ui.ctx().is_being_dragged(id)
                 }
                 Kind::Arrow { start, end, width, .. } => {
-                    let near = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| {
+                    let near = pointer.is_some_and(|p| {
                         distance_to_segment(p, to_screen_pos(start), to_screen_pos(end))
                             <= ARROW_HIT_DISTANCE + width * scale / 2.0
                     });
@@ -216,11 +226,15 @@ impl DeerawApp {
                     let width = image_widths.iter().find(|(id, _)| *id == image).map_or(0.0, |(_, w)| *w);
                     let radius = brush.width * width * scale / 2.0;
                     let points: Vec<Pos2> = brush.points.iter().map(|p| rect.lerp_inside(p.to_vec2())).collect();
-                    let near = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| {
+                    let near = pointer.is_some_and(|p| {
                         points.iter().any(|q| q.distance(p) <= radius)
                             || points.windows(2).any(|s| distance_to_segment(p, s[0], s[1]) <= radius)
                     });
                     near || ui.ctx().is_being_dragged(id)
+                }
+                // A turned one only inside its turned rect, not its whole bounding box.
+                _ if !turn.is_none() => {
+                    pointer.is_some_and(|p| rect.expand(ARROW_HIT_DISTANCE).contains(p)) || ui.ctx().is_being_dragged(id)
                 }
                 _ => true,
             };
@@ -233,7 +247,7 @@ impl DeerawApp {
             let click_only = back_to_select || selecting && is_blur && !self.selected.contains(&obj.id);
             if (selecting || blurring && is_blur || click_only) && !editing && hit {
                 let sense = if click_only { Sense::click() } else { Sense::click_and_drag() };
-                let response = ui.interact(rect.expand(ARROW_HIT_DISTANCE), id, sense);
+                let response = ui.interact(to_screen(turn.bounds(obj.rect)).expand(ARROW_HIT_DISTANCE), id, sense);
                 if response.clicked() {
                     clicked = Some(obj.id);
                 }
@@ -289,11 +303,15 @@ impl DeerawApp {
             let (dragged, moved) = self.move_drag.unwrap_or_default();
             let dragged = dragged + move_by;
             let selected = || self.objects.iter().filter(|o| self.selected.contains(&o.id));
-            let bounds = selected().fold(Rect::NOTHING, |b, o| b.union(o.rect));
+            let bounds = selected().fold(Rect::NOTHING, |b, o| b.union(o.bounds()));
             let targets = if selected().all(|o| o.bindable()) { align_candidates(bounds, &self.align_targets(ui.ctx())) } else { vec![] };
             let snap = align_offset(bounds.translate(dragged - moved), &targets, ALIGN_DISTANCE / scale);
             let delta = dragged + snap - moved;
-            for obj in self.objects.iter_mut().filter(|o| self.selected.contains(&o.id) || self.riders.contains(&o.id)) {
+            let turns: Vec<Turn> = self.objects.iter().map(|o| shown_turn(o, &self.objects)).collect();
+            for (obj, turn) in self.objects.iter_mut().zip(turns).filter(|(o, _)| self.selected.contains(&o.id) || self.riders.contains(&o.id)) {
+                // A blur's rect is on its image unturned: moved that way, unless its image moves too.
+                let image_moves = obj.blurred_image().is_some_and(|i| self.selected.contains(&i) || self.riders.contains(&i));
+                let delta = if obj.is_blur() && !image_moves { Turn { angle: -turn.angle, ..turn }.vec(delta) } else { delta };
                 obj.translate(delta);
             }
             self.move_drag = Some((dragged, dragged + snap));
@@ -346,18 +364,28 @@ impl DeerawApp {
                 paint_shape(&painter, self.style.shape, rect, stroke, self.style.fill);
             }
             Some(Drawing::Blur(image, a, b)) => {
-                // Until it reaches an image, just the box.
-                let mut area = Rect::from_two_pos(*a, *b);
-                if let Some(image) = self.objects.iter().find(|o| Some(o.id) == *image) {
-                    area = area.intersect(image.rect);
-                    paint_mosaic(&painter, image, area, self.style.blur, to_screen_pos);
-                }
-                painter.rect_stroke(to_screen(area), 0.0, Stroke::new(1.0, SELECTION_COLOR), StrokeKind::Inside);
+                // Until it reaches an image, just the box. On a turned image, turned with it.
+                let image = self.objects.iter().find(|o| Some(o.id) == *image);
+                let turn = image.map_or(Turn::NONE, |i| i.turn());
+                let mut area = Rect::from_two_pos(turn.undo(*a), turn.undo(*b));
+                paint_turned(&painter, turn.map(to_screen_pos), |painter| {
+                    if let Some(image) = image {
+                        area = area.intersect(image.rect);
+                        paint_mosaic(painter, image, area, self.style.blur, to_screen_pos);
+                    }
+                    painter.rect_stroke(to_screen(area), 0.0, Stroke::new(1.0, SELECTION_COLOR), StrokeKind::Inside);
+                });
             }
             Some(Drawing::BlurBrush(image, points)) => {
                 let width = self.style.brush_width;
                 match self.objects.iter().find(|o| Some(o.id) == *image) {
-                    Some(image) => paint_mosaic_brush(&painter, image, points, width, self.style.blur, to_screen_pos),
+                    Some(image) => {
+                        let turn = image.turn();
+                        let points: Vec<Pos2> = points.iter().map(|&p| turn.undo(p)).collect();
+                        paint_turned(&painter, turn.map(to_screen_pos), |painter| {
+                            paint_mosaic_brush(painter, image, &points, width, self.style.blur, to_screen_pos);
+                        });
+                    }
                     // Until it reaches an image, just a faint stroke.
                     None => {
                         let points = points.iter().map(|&p| to_screen_pos(p)).collect();
@@ -592,7 +620,7 @@ impl DeerawApp {
                         self.selected.clear();
                     }
                     for obj in &self.objects {
-                        if area.contains_rect(obj.rect) && !self.selected.contains(&obj.id) {
+                        if area.contains_rect(shown_turn(obj, &self.objects).bounds(obj.rect)) && !self.selected.contains(&obj.id) {
                             self.selected.push(obj.id);
                         }
                     }
@@ -745,8 +773,16 @@ impl DeerawApp {
                     self.add(rect.expand2((Vec2::splat(MIN_SIZE) - rect.size()).max(Vec2::ZERO) / 2.0), Kind::Shape { shape, color, width, border, fill });
                 }
             }
-            Some(Drawing::Blur(Some(image), a, b)) => self.add_blur(image, Rect::from_two_pos(a, b)),
-            Some(Drawing::BlurBrush(Some(image), points)) => self.add_brush_blur(image, &points, self.style.brush_width),
+            // On a turned image, the box lines up with its sides.
+            Some(Drawing::Blur(Some(image), a, b)) => {
+                let turn = self.image_turn(image);
+                self.add_blur(image, Rect::from_two_pos(turn.undo(a), turn.undo(b)));
+            }
+            Some(Drawing::BlurBrush(Some(image), points)) => {
+                let turn = self.image_turn(image);
+                let points: Vec<Pos2> = points.iter().map(|&p| turn.undo(p)).collect();
+                self.add_brush_blur(image, &points, self.style.brush_width);
+            }
             Some(Drawing::TextBox(a, b)) => {
                 let rect = Rect::from_two_pos(a, b);
                 // Too narrow to be deliberate: treat it as a click.

@@ -27,7 +27,7 @@ use std::sync::Arc;
 use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, Vec2};
 
 use crate::export::Export;
-use crate::geometry::mostly_inside;
+use crate::geometry::{Turn, mostly_inside};
 use crate::history::History;
 use crate::markdown;
 use crate::object::{Binding, Kind, Object, Outline};
@@ -112,6 +112,8 @@ struct ResizeDrag {
     /// Per axis, whether the center was lined up with another object at drag start: it then
     /// resizes from the center on that axis, so it stays lined up.
     centered: [bool; 2],
+    /// How the object showed turned at drag start; the handles move along its own sides.
+    turn: Turn,
 }
 
 /// A short message shown like a tooltip, e.g. after copying; see `notice`.
@@ -261,6 +263,9 @@ pub struct DeerawApp {
     tool_anchor: egui::Pos2,
     /// Center of the button whose section is open (screen, this frame): its options are centered above it.
     style_anchor: egui::Pos2,
+    /// While turning the selected object with its rotation handle: its angle minus the
+    /// pointer's direction from its center, at the start of the drag.
+    turn_drag: Option<f32>,
     /// Brush blur outlines by blur id; see `paint_brush_outlines`.
     brush_outlines: std::collections::HashMap<u64, blur::BrushOutline>,
 }
@@ -466,7 +471,7 @@ impl DeerawApp {
             let base = self.objects[..i]
                 .iter()
                 .rev()
-                .find(|o| matches!(o.kind, Kind::Image { .. }) && mostly_inside(obj.rect, o.rect));
+                .find(|o| matches!(o.kind, Kind::Image { .. }) && mostly_inside(obj.bounds(), o.bounds()));
             if base.is_some_and(|b| moving.contains(&b.id)) {
                 moving.push(obj.id);
                 riders.push(obj.id);
@@ -480,7 +485,7 @@ impl DeerawApp {
         let id = self.next_id;
         self.next_id += 1;
         let aspect = rect.aspect_ratio();
-        self.objects.push(Object { id, rect, aspect, kind });
+        self.objects.push(Object { id, rect, aspect, angle: 0.0, kind });
         self.selected = vec![id];
         id
     }

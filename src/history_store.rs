@@ -593,7 +593,7 @@ mod tests {
         let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(0.5, 1.0));
         let kind = crate::object::Kind::Image { texture, uv, pixels: crate::object::Pixels(pixels.clone()), mosaics };
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(20.0, 30.0));
-        let objects = vec![Object { id: 1, rect, aspect: 1.0, kind }];
+        let objects = vec![Object { id: 1, rect, aspect: 1.0, angle: 0.0, kind }];
         worker.save(1, pattern([20, 30]), objects.clone(), Background::Black);
         recent(next(&worker));
         worker.save(1, pattern([20, 30]), objects.clone(), Background::Black);

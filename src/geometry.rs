@@ -1,6 +1,6 @@
 //! Rect and point math in canvas pixels (no egui UI).
 
-use eframe::egui::{Pos2, Rect, Vec2};
+use eframe::egui::{Pos2, Rect, Vec2, emath::Rot2};
 
 use crate::object::Shape;
 
@@ -179,6 +179,77 @@ pub fn resize_to(start: Rect, dx: i32, dy: i32, target: Pos2, aspect: Option<f32
     Rect::from_center_size(center, size)
 }
 
+/// A turn by `angle` radians (clockwise on screen, where y points down) around `pivot`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Turn {
+    pub angle: f32,
+    pub pivot: Pos2,
+}
+
+impl Turn {
+    pub const NONE: Turn = Turn { angle: 0.0, pivot: Pos2::ZERO };
+
+    pub fn is_none(self) -> bool {
+        self.angle == 0.0
+    }
+
+    /// `p` turned.
+    pub fn apply(self, p: Pos2) -> Pos2 {
+        if self.is_none() {
+            return p;
+        }
+        self.pivot + Rot2::from_angle(self.angle) * (p - self.pivot)
+    }
+
+    /// `p` turned back: where it was before the turn.
+    pub fn undo(self, p: Pos2) -> Pos2 {
+        Turn { angle: -self.angle, ..self }.apply(p)
+    }
+
+    /// `v` (a direction or offset) turned.
+    pub fn vec(self, v: Vec2) -> Vec2 {
+        Rot2::from_angle(self.angle) * v
+    }
+
+    /// The corners of `rect` turned: top left, top right, bottom right, bottom left.
+    pub fn corners(self, rect: Rect) -> [Pos2; 4] {
+        [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()].map(|p| self.apply(p))
+    }
+
+    /// The axis-aligned box around `rect` turned.
+    pub fn bounds(self, rect: Rect) -> Rect {
+        if self.is_none() {
+            return rect;
+        }
+        Rect::from_points(&self.corners(rect))
+    }
+
+    /// The same turn in other coordinates: `to` maps canvas pixels to them (keeping angles).
+    pub fn map(self, to: impl Fn(Pos2) -> Pos2) -> Turn {
+        Turn { pivot: to(self.pivot), ..self }
+    }
+}
+
+/// `new`, a rect worked out where `old` is unturned, moved so that, turned by `angle` around its
+/// own center, it shows where it would turned around `old`'s center: resizing or retyping a
+/// turned object keeps its unchanged side in place.
+pub fn keep_turned(old: Rect, new: Rect, angle: f32) -> Rect {
+    if angle == 0.0 {
+        return new;
+    }
+    let offset = new.center() - old.center();
+    new.translate(Rot2::from_angle(angle) * offset - offset)
+}
+
+/// `angle` (radians) in -π..π, snapped to the nearest 15° when `snap`.
+pub fn tidy_angle(angle: f32, snap: bool) -> f32 {
+    let step = 15f32.to_radians();
+    let angle = (angle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    let angle = if snap { (angle / step).round() * step } else { angle };
+    // Rounding leaves crumbs; a straight object should be exactly straight.
+    if angle.abs() < 1e-4 { 0.0 } else { angle }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,5 +401,33 @@ mod tests {
         let target = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(300.0, 10.0));
         assert_eq!(centered_on(Rect::from_center_size(Pos2::new(150.0, 70.0), Vec2::splat(20.0)), &[target]), [true, false]);
         assert_eq!(centered_on(Rect::from_center_size(Pos2::new(300.0, 10.0), Vec2::splat(20.0)), &[target]), [false, false]);
+    }
+
+    #[test]
+    fn turns_go_and_come_back() {
+        let turn = Turn { angle: std::f32::consts::FRAC_PI_2, pivot: Pos2::new(10.0, 10.0) };
+        // Clockwise on screen: right of the pivot goes below it.
+        let p = turn.apply(Pos2::new(20.0, 10.0));
+        assert!((p - Pos2::new(10.0, 20.0)).length() < 1e-4, "{p:?}");
+        assert!((turn.undo(p) - Pos2::new(20.0, 10.0)).length() < 1e-4);
+        let bounds = turn.bounds(Rect::from_center_size(turn.pivot, Vec2::new(20.0, 10.0)));
+        assert!((bounds.size() - Vec2::new(10.0, 20.0)).length() < 1e-4, "{bounds:?}");
+    }
+
+    #[test]
+    fn a_turned_rect_resized_keeps_its_fixed_side() {
+        let angle = 0.7;
+        let old = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(40.0, 20.0));
+        // Grown to the right: the left side stays where it showed.
+        let new = keep_turned(old, Rect::from_min_size(old.min, Vec2::new(60.0, 20.0)), angle);
+        let left = |r: Rect| Turn { angle, pivot: r.center() }.apply(r.left_center());
+        assert!((left(new) - left(old)).length() < 1e-3);
+    }
+
+    #[test]
+    fn angles_snap_and_wrap() {
+        assert_eq!(tidy_angle(16f32.to_radians(), true), 15f32.to_radians());
+        assert!((tidy_angle(190f32.to_radians(), false) - (-170f32).to_radians()).abs() < 1e-5);
+        assert_eq!(tidy_angle(0.05, true), 0.0);
     }
 }
