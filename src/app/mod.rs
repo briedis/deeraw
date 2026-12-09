@@ -261,6 +261,8 @@ pub struct DeerawApp {
     tool_anchor: egui::Pos2,
     /// Center of the button whose section is open (screen, this frame): its options are centered above it.
     style_anchor: egui::Pos2,
+    /// Brush blur outlines by blur id; see `paint_brush_outlines`.
+    brush_outlines: std::collections::HashMap<u64, blur::BrushOutline>,
 }
 
 impl DeerawApp {

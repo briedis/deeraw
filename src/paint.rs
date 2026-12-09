@@ -168,43 +168,68 @@ pub fn paint_mosaic_brush(painter: &Painter, image: &Object, points: &[Pos2], wi
     painter.with_clip_rect(painter.clip_rect().intersect(kept)).add(mesh);
 }
 
-/// A dashed line around a brush stroke through `points` (screen), `width` wide: the edge of
-/// everything within `width / 2` of its path.
-pub fn paint_brush_outline(painter: &Painter, points: &[Pos2], width: f32, color: Color32) {
-    const DASH: f32 = 4.0;
+/// The dashes of a line around a brush stroke through `points`, `width` wide: the edge of
+/// everything within `width / 2` of its path. `dash` is a dash's length, in the same unit.
+pub fn brush_outline(points: &[Pos2], width: f32, dash: f32) -> Vec<[Pos2; 2]> {
     let radius = width / 2.0;
-    let distance = |p: Pos2| {
-        let to_points = points.iter().map(|q| q.distance(p));
-        let to_segments = points.windows(2).map(|s| crate::geometry::distance_to_segment(p, s[0], s[1]));
-        to_points.chain(to_segments).fold(f32::INFINITY, f32::min)
-    };
-    // Candidate edges: each point's circle and each segment's two sides, cut into dash-long
-    // pieces; every other piece is drawn where both its ends are on the outer edge.
-    let mut paths: Vec<Vec<Pos2>> = vec![];
-    for &c in points {
-        let n = ((std::f32::consts::TAU * radius / DASH).ceil() as usize).max(8);
-        paths.push((0..=n).map(|k| c + Vec2::angled(k as f32 / n as f32 * std::f32::consts::TAU) * radius).collect());
+    let Some(&first) = points.first() else { return vec![] };
+    if !(radius > 0.0 && dash > 0.0) {
+        return vec![];
     }
-    for s in points.windows(2) {
-        let along = s[1] - s[0];
-        let normal = along.normalized().rot90() * radius;
-        if normal.any_nan() || along.length() < 0.5 {
-            continue;
-        }
-        let n = (along.length() / DASH).ceil() as usize;
-        for side in [normal, -normal] {
-            paths.push((0..=n).map(|k| s[0] + along * (k as f32 / n as f32) + side).collect());
-        }
-    }
-    let stroke = Stroke::new(1.5, color);
-    for path in paths {
-        let outer: Vec<bool> = path.iter().map(|&p| distance(p) >= radius - 0.5).collect();
-        for k in (0..path.len().saturating_sub(1)).step_by(2) {
-            if outer[k] && outer[k + 1] {
-                painter.line_segment([path[k], path[k + 1]], stroke);
+    // The stroke as segments (a lone point as a zero-length one), in a grid of `radius`-sized
+    // cells, so each candidate edge is only tested against the segments near it.
+    let segments: Vec<[Pos2; 2]> = if points.len() == 1 { vec![[first, first]] } else { points.windows(2).map(|s| [s[0], s[1]]).collect() };
+    let cell = |p: Pos2| ((p.x / radius).floor() as i32, (p.y / radius).floor() as i32);
+    let mut grid: std::collections::HashMap<(i32, i32), Vec<usize>> = Default::default();
+    for (i, [a, b]) in segments.iter().enumerate() {
+        let (min, max) = (cell(a.min(*b)), cell(a.max(*b)));
+        for x in min.0..=max.0 {
+            for y in min.1..=max.1 {
+                grid.entry((x, y)).or_default().push(i);
             }
         }
     }
+    // Candidate edges: each point's circle and each segment's two sides, cut into dash-long
+    // pieces; every other piece is kept where both its ends are on the outer edge.
+    let mut paths: Vec<Vec<Pos2>> = vec![];
+    for &c in points {
+        let n = ((std::f32::consts::TAU * radius / dash).ceil() as usize).max(8);
+        paths.push((0..=n).map(|k| c + Vec2::angled(k as f32 / n as f32 * std::f32::consts::TAU) * radius).collect());
+    }
+    for &[a, b] in &segments {
+        let along = b - a;
+        let normal = along.normalized().rot90() * radius;
+        if normal.any_nan() || along.length() < dash / 8.0 {
+            continue;
+        }
+        let n = (along.length() / dash).ceil() as usize;
+        for side in [normal, -normal] {
+            paths.push((0..=n).map(|k| a + along * (k as f32 / n as f32) + side).collect());
+        }
+    }
+    let inside = radius - dash / 8.0;
+    let mut near: Vec<usize> = vec![];
+    let mut dashes = vec![];
+    for path in paths {
+        let bounds = Rect::from_points(&path).expand(radius);
+        let (min, max) = (cell(bounds.min), cell(bounds.max));
+        near.clear();
+        for x in min.0..=max.0 {
+            for y in min.1..=max.1 {
+                near.extend(grid.get(&(x, y)).into_iter().flatten());
+            }
+        }
+        near.sort_unstable();
+        near.dedup();
+        let outer = |p: Pos2| near.iter().all(|&i| crate::geometry::distance_to_segment(p, segments[i][0], segments[i][1]) >= inside);
+        let outer: Vec<bool> = path.iter().map(|&p| outer(p)).collect();
+        for k in (0..path.len().saturating_sub(1)).step_by(2) {
+            if outer[k] && outer[k + 1] {
+                dashes.push([path[k], path[k + 1]]);
+            }
+        }
+    }
+    dashes
 }
 
 /// Lays out a text object's text. `font_px` and `frame` (the box size) are in the same unit

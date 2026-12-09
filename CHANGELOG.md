@@ -5,6 +5,7 @@ What changed in each release. Ctrl means Cmd on macOS.
 ## Unreleased
 
 - Rotate images: right-click an image and pick Rotate left or Rotate right to turn it a quarter. Its blurs and the annotations on it turn along.
+- Painted blurs' dashed outlines no longer make the app lag with the Blur tool or a painted blur selected.
 
 ## 0.10.9 (2026-12-06)
 

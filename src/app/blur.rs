@@ -7,6 +7,16 @@ use crate::geometry::{MIN_SIZE, crop_uv, uncropped_rect};
 use crate::mosaic::{load_mosaics, source_block};
 use crate::object::{Brush, Kind, Object};
 
+/// A brush blur's dashed outline, in canvas pixels, and the stroke and dash length it was worked
+/// out for; see `paint_brush_outlines`.
+pub(super) struct BrushOutline {
+    points: Vec<Pos2>,
+    width: f32,
+    dash: f32,
+    dashes: Vec<[Pos2; 2]>,
+    shadow: Vec<[Pos2; 2]>,
+}
+
 impl DeerawApp {
     /// Drag a box over (part of) an image to blur that part of it. It can start outside: it
     /// blurs the first image the box touches (the topmost, if it touches several at once).
@@ -165,21 +175,39 @@ impl DeerawApp {
     }
 
     /// Dashed outlines around brush blurs: the selected ones, and with the Blur tool all of them
-    /// (fainter), so it's clear what's blurred where.
-    pub(super) fn paint_brush_outlines(&self, painter: &egui::Painter, to_screen_pos: impl Fn(Pos2) -> Pos2, scale: f32) {
+    /// (fainter), so it's clear what's blurred where. Worked out in canvas pixels and kept in
+    /// `brush_outlines` until the stroke or the zoom changes.
+    pub(super) fn paint_brush_outlines(&mut self, painter: &egui::Painter, to_screen_pos: impl Fn(Pos2) -> Pos2, scale: f32) {
+        const DASH: f32 = 4.0;
+        let mut shown = vec![];
+        let mut shapes = vec![];
         for obj in &self.objects {
             let selected = self.selected.contains(&obj.id);
             if !selected && self.tool != Tool::Blur {
                 continue;
             }
             let Some((points, width)) = self.brush_stroke(obj) else { continue };
-            let points: Vec<Pos2> = points.into_iter().map(&to_screen_pos).collect();
-            let color = if selected { super::SELECTION_COLOR } else { egui::Color32::from_white_alpha(160) };
-            if !selected {
-                crate::paint::paint_brush_outline(painter, &points, width * scale + 2.0, egui::Color32::from_black_alpha(100));
+            let dash = DASH / scale;
+            let cached = self.brush_outlines.get(&obj.id).is_some_and(|c| c.points == points && c.width == width && c.dash == dash);
+            if !cached {
+                let dashes = crate::paint::brush_outline(&points, width, dash);
+                // A dark edge just outside, so the light outline shows on light images too.
+                let shadow = crate::paint::brush_outline(&points, width + 2.0 / scale, dash);
+                self.brush_outlines.insert(obj.id, BrushOutline { points, width, dash, dashes, shadow });
             }
-            crate::paint::paint_brush_outline(painter, &points, width * scale, color);
+            shown.push(obj.id);
+            let outline = &self.brush_outlines[&obj.id];
+            let mut add = |dashes: &[[Pos2; 2]], color| {
+                let stroke = egui::Stroke::new(1.5, color);
+                shapes.extend(dashes.iter().map(|&[a, b]| egui::Shape::line_segment([to_screen_pos(a), to_screen_pos(b)], stroke)));
+            };
+            if !selected {
+                add(&outline.shadow, egui::Color32::from_black_alpha(100));
+            }
+            add(&outline.dashes, if selected { super::SELECTION_COLOR } else { egui::Color32::from_white_alpha(160) });
         }
+        self.brush_outlines.retain(|id, _| shown.contains(id));
+        painter.extend(shapes);
     }
 
     /// Where image `id`'s whole, uncropped texture is (canvas pixels).
